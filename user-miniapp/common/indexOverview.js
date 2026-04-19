@@ -73,9 +73,7 @@ module.exports = {
       if (targetRouteId !== this.data.currentRouteId) {
         return
       }
-      const isBackgroundPoll = !shouldShowLoading && !routeId
-      const includeVehicles = !(isBackgroundPoll && this.socketStatus === 'connected')
-      this.applyOverview(overview, { includeVehicles })
+      this.applyOverview(overview)
     } catch (e) {
       if (shouldToastError) {
         wx.showToast({
@@ -90,8 +88,7 @@ module.exports = {
     }
   },
 
-  applyOverview(overview, options = {}) {
-    const { includeVehicles = true } = options
+  applyOverview(overview) {
     const vehicles = Array.isArray(overview.vehicles) ? overview.vehicles : []
     const route = overview.route || {}
     const nextServiceTime = route.serviceTime || this.data.routeServiceTime
@@ -102,9 +99,7 @@ module.exports = {
       routeProgressWidth: this.getRouteProgressWidth(nextServiceTime)
     })
 
-    if (includeVehicles) {
-      this.applyVehicles(vehicles)
-    }
+    this.applyVehicles(vehicles)
   },
 
   getRouteProgressWidth(serviceTime) {

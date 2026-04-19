@@ -1,5 +1,41 @@
 const { WS_URL } = require('./request')
 
+function normalizeSocketPayload(body) {
+  const payload = body && typeof body === 'object' ? body : {}
+  const data = payload.data
+
+  if (Array.isArray(data)) {
+    return {
+      type: 'vehicles_snapshot',
+      vehicles: data,
+      raw: payload
+    }
+  }
+
+  if (data && typeof data === 'object') {
+    if (data.type === 'vehicle_update' && data.vehicle && typeof data.vehicle === 'object') {
+      return {
+        type: 'vehicle_update',
+        vehicle: data.vehicle,
+        raw: payload
+      }
+    }
+
+    if (Array.isArray(data.vehicles)) {
+      return {
+        type: 'vehicles_snapshot',
+        vehicles: data.vehicles,
+        raw: payload
+      }
+    }
+  }
+
+  return {
+    type: 'unknown',
+    raw: payload
+  }
+}
+
 module.exports = {
   clearSocketReconnectTimer() {
     if (this.socketReconnectTimer) {
@@ -50,13 +86,21 @@ module.exports = {
 
       try {
         const body = JSON.parse(res.data)
-        const vehicles = Array.isArray(body && body.data) ? body.data : []
-        const filtered = typeof this.filterSocketVehicles === 'function'
-          ? this.filterSocketVehicles(vehicles)
-          : vehicles
+        const payload = normalizeSocketPayload(body)
 
-        if (typeof this.handleSocketVehicles === 'function') {
-          this.handleSocketVehicles(filtered, res)
+        if (payload.type === 'vehicle_update' && typeof this.handleSocketVehicleUpdate === 'function') {
+          this.handleSocketVehicleUpdate(payload.vehicle, res, payload.raw)
+          return
+        }
+
+        if (payload.type === 'vehicles_snapshot') {
+          const filtered = typeof this.filterSocketVehicles === 'function'
+            ? this.filterSocketVehicles(payload.vehicles)
+            : payload.vehicles
+
+          if (typeof this.handleSocketVehicles === 'function') {
+            this.handleSocketVehicles(filtered, res, payload.raw)
+          }
         }
       } catch (error) {
         if (typeof this.handleSocketParseError === 'function') {

@@ -20,6 +20,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
+
 @RestController
 @RequestMapping("/api/driver")
 public class DriverController {
@@ -78,7 +80,7 @@ public class DriverController {
     public ResponseEntity<ApiResponse<VehicleLocation>> start(HttpServletRequest servletRequest) {
         DriverAccount account = requireDriverAccount(servletRequest);
         VehicleLocation location = vehicleLocationService.startTrip(account.getVehicleId(), account.getDriverName(), account.getRouteId());
-        pushAllVehicles();
+        pushVehicleUpdate(location);
         return ResponseEntity.ok(ApiResponse.ok("已发车", location));
     }
 
@@ -86,7 +88,7 @@ public class DriverController {
     public ResponseEntity<ApiResponse<VehicleLocation>> stop(HttpServletRequest servletRequest) {
         DriverAccount account = requireDriverAccount(servletRequest);
         VehicleLocation location = vehicleLocationService.stopTrip(account.getVehicleId());
-        pushAllVehicles();
+        pushVehicleUpdate(location);
         return ResponseEntity.ok(ApiResponse.ok("已收车", location));
     }
 
@@ -102,7 +104,7 @@ public class DriverController {
                 request.getLongitude(),
                 request.getSpeed()
         );
-        pushAllVehicles();
+        pushVehicleUpdate(location);
         return ResponseEntity.ok(ApiResponse.ok("位置已更新", location));
     }
 
@@ -142,8 +144,15 @@ public class DriverController {
         return value == null || value.isBlank();
     }
 
-    private void pushAllVehicles() {
-        String json = JsonUtils.toJson(ApiResponse.ok(vehicleLocationService.getAll()));
+    private void pushVehicleUpdate(VehicleLocation location) {
+        if (location == null) {
+            return;
+        }
+
+        String json = JsonUtils.toJson(ApiResponse.ok(Map.of(
+                "type", "vehicle_update",
+                "vehicle", location
+        )));
         vehicleWebSocketHandler.broadcast(json);
     }
 }

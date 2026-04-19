@@ -31,6 +31,7 @@ const pageDefinition = {
     this.socketRetryCount = 0
     this.socketRetryBaseMs = SOCKET_RETRY_BASE_MS
     this.socketRetryMaxMs = SOCKET_RETRY_MAX_MS
+    this.latestVehiclesRaw = []
     this.vehicleMotionMap = {}
 
     const routeId = decodeURIComponent(options.routeId || '')
@@ -90,6 +91,22 @@ const pageDefinition = {
 
   handleSocketVehicles(vehicles) {
     this.applyVehicles(vehicles)
+  },
+
+  handleSocketVehicleUpdate(vehicle) {
+    if (!vehicle || !vehicle.vehicleId) {
+      return
+    }
+
+    if (this.data.detailMode) {
+      if (vehicle.vehicleId !== this.data.vehicleId) {
+        return
+      }
+    } else if (this.data.routeId && vehicle.routeId !== this.data.routeId) {
+      return
+    }
+
+    this.applyVehicleUpdate(vehicle)
   },
 
   handleSocketParseError() {

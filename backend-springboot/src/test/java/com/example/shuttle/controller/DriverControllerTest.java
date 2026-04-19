@@ -22,6 +22,7 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -134,7 +135,6 @@ class DriverControllerTest {
         when(driverSessionService.requireValidToken("token-start")).thenReturn(session);
         when(driverAccountService.findByOpenId("openid-1")).thenReturn(account);
         when(vehicleLocationService.startTrip("BUS-01", "driver-a", "R1")).thenReturn(location);
-        when(vehicleLocationService.getAll()).thenReturn(List.of(location));
 
         mockMvc.perform(post("/api/driver/start")
                         .header("X-Driver-Token", "token-start")
@@ -146,7 +146,7 @@ class DriverControllerTest {
                 .andExpect(jsonPath("$.data.status").value("RUNNING"));
 
         verify(vehicleLocationService).startTrip("BUS-01", "driver-a", "R1");
-        verify(vehicleWebSocketHandler).broadcast(anyString());
+        verify(vehicleWebSocketHandler).broadcast(contains("vehicle_update"));
     }
 
     @Test
@@ -158,7 +158,6 @@ class DriverControllerTest {
         when(driverSessionService.requireValidToken("token-stop")).thenReturn(session);
         when(driverAccountService.findByOpenId("openid-1")).thenReturn(account);
         when(vehicleLocationService.stopTrip("BUS-01")).thenReturn(location);
-        when(vehicleLocationService.getAll()).thenReturn(List.of(location));
 
         mockMvc.perform(post("/api/driver/stop")
                         .header("X-Driver-Token", "token-stop")
@@ -170,7 +169,7 @@ class DriverControllerTest {
                 .andExpect(jsonPath("$.data.status").value("STOPPED"));
 
         verify(vehicleLocationService).stopTrip("BUS-01");
-        verify(vehicleWebSocketHandler).broadcast(anyString());
+        verify(vehicleWebSocketHandler).broadcast(contains("vehicle_update"));
     }
 
     @Test
@@ -183,7 +182,6 @@ class DriverControllerTest {
         when(driverAccountService.findByOpenId("openid-1")).thenReturn(account);
         when(vehicleLocationService.updateLocation("BUS-01", "driver-a", "R1", 36.123456, 117.123456, 8.5))
                 .thenReturn(location);
-        when(vehicleLocationService.getAll()).thenReturn(List.of(location));
 
         mockMvc.perform(post("/api/driver/location")
                         .header("X-Driver-Token", "token-upload")
@@ -201,7 +199,7 @@ class DriverControllerTest {
                 .andExpect(jsonPath("$.data.status").value("RUNNING"));
 
         verify(vehicleLocationService).updateLocation("BUS-01", "driver-a", "R1", 36.123456, 117.123456, 8.5);
-        verify(vehicleWebSocketHandler).broadcast(anyString());
+        verify(vehicleWebSocketHandler).broadcast(contains("vehicle_update"));
     }
 
     @Test

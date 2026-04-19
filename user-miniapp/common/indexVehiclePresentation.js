@@ -84,7 +84,7 @@ module.exports = {
   },
 
   resolveIncomingVehicleRecords(vehicles) {
-    const previousVehicleDataMap = this.buildVehicleDataMap(this.data.vehicles)
+    const previousVehicleDataMap = this.buildVehicleDataMap(this.latestVehiclesRaw)
 
     return (Array.isArray(vehicles) ? vehicles : []).map((item) => {
       if (!item || !item.vehicleId) {
@@ -144,10 +144,24 @@ module.exports = {
   applyVehicles(vehicles) {
     this.latestVehiclesRaw = this.resolveIncomingVehicleRecords(
       this.dedupeVehiclesById(vehicles)
-    ).filter(item => this.isVehicleVisibleToUser(item))
-    const receivedAt = Date.now()
+    )
+    this.renderVehiclesFromRaw(Date.now())
+  },
+
+  applyVehicleUpdate(vehicle) {
+    const mergedVehicles = this.dedupeVehiclesById([
+      ...(Array.isArray(this.latestVehiclesRaw) ? this.latestVehiclesRaw : []),
+      vehicle
+    ])
+    this.latestVehiclesRaw = this.resolveIncomingVehicleRecords(mergedVehicles)
+    this.renderVehiclesFromRaw(Date.now())
+  },
+
+  renderVehiclesFromRaw(receivedAt = Date.now()) {
+    const visibleVehicles = (Array.isArray(this.latestVehiclesRaw) ? this.latestVehiclesRaw : [])
+      .filter(item => this.isVehicleVisibleToUser(item))
     const nextVehicleIds = {}
-    this.latestVehiclesRaw.forEach((item) => {
+    visibleVehicles.forEach((item) => {
       if (item && item.vehicleId) {
         nextVehicleIds[item.vehicleId] = true
       }
@@ -157,7 +171,7 @@ module.exports = {
         delete this.vehicleMotionMap[vehicleId]
       }
     })
-    const decoratedVehicles = this.latestVehiclesRaw.map(item => this.decorateVehicle(item, receivedAt))
+    const decoratedVehicles = visibleVehicles.map(item => this.decorateVehicle(item, receivedAt))
     const previousVehicleMarkers = Array.isArray(this.vehicleMarkers) ? this.vehicleMarkers : []
     const vehicleMarkers = this.buildVehicleMarkers(decoratedVehicles)
     const shouldAnimateVehicleMarkers = this.hasVehicleMarkerStateChanged(previousVehicleMarkers, vehicleMarkers)

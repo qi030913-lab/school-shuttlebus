@@ -32,8 +32,19 @@ public class VehicleLocationService {
                 ? current.getSpeed()
                 : zeroSpeedIfLocationKnown(latitude, longitude);
 
+        LocalDateTime now = LocalDateTime.now();
         upsertRuntime(vehicleId, routeId, driverName, latitude, longitude, speed, STATUS_RUNNING);
-        return getByVehicleId(vehicleId);
+        return buildVehicleLocation(
+                vehicleId,
+                driverName,
+                routeId,
+                current == null ? null : current.getRouteName(),
+                latitude,
+                longitude,
+                speed,
+                STATUS_RUNNING,
+                now
+        );
     }
 
     public VehicleLocation stopTrip(String vehicleId) {
@@ -42,16 +53,29 @@ public class VehicleLocationService {
             return null;
         }
 
+        Double speed = zeroSpeedIfLocationKnown(current.getLatitude(), current.getLongitude());
+        LocalDateTime now = LocalDateTime.now();
+
         upsertRuntime(
                 vehicleId,
                 current.getRouteId(),
                 current.getDriverName(),
                 current.getLatitude(),
                 current.getLongitude(),
-                zeroSpeedIfLocationKnown(current.getLatitude(), current.getLongitude()),
+                speed,
                 STATUS_STOPPED
         );
-        return getByVehicleId(vehicleId);
+        return buildVehicleLocation(
+                vehicleId,
+                current.getDriverName(),
+                current.getRouteId(),
+                current.getRouteName(),
+                current.getLatitude(),
+                current.getLongitude(),
+                speed,
+                STATUS_STOPPED,
+                now
+        );
     }
 
     public VehicleLocation updateLocation(String vehicleId, String driverName, String routeId, Double latitude, Double longitude, Double speed) {
@@ -60,13 +84,18 @@ public class VehicleLocationService {
             throw new TripStateException("请先开始发车后再上传位置");
         }
 
-        VehicleLocation vehicleLocation = new VehicleLocation();
-        fillBasicFields(vehicleLocation, vehicleId, driverName, routeId);
-        vehicleLocation.setLatitude(latitude);
-        vehicleLocation.setLongitude(longitude);
-        vehicleLocation.setSpeed(speed);
-        vehicleLocation.setStatus(STATUS_RUNNING);
-        vehicleLocation.setUpdateTime(LocalDateTime.now());
+        LocalDateTime now = LocalDateTime.now();
+        VehicleLocation vehicleLocation = buildVehicleLocation(
+                vehicleId,
+                driverName,
+                routeId,
+                current.getRouteName(),
+                latitude,
+                longitude,
+                speed,
+                STATUS_RUNNING,
+                now
+        );
 
         upsertRuntime(
                 vehicleId,
@@ -78,7 +107,7 @@ public class VehicleLocationService {
                 vehicleLocation.getStatus()
         );
         insertHistory(vehicleId, routeId, latitude, longitude, speed);
-        return getByVehicleId(vehicleId);
+        return vehicleLocation;
     }
 
     public VehicleLocation getByVehicleId(String vehicleId) {
@@ -166,6 +195,37 @@ public class VehicleLocationService {
 
     private Double zeroSpeedIfLocationKnown(Double latitude, Double longitude) {
         return latitude == null || longitude == null ? null : 0D;
+    }
+
+    private VehicleLocation buildVehicleLocation(String vehicleId,
+                                                 String driverName,
+                                                 String routeId,
+                                                 String routeName,
+                                                 Double latitude,
+                                                 Double longitude,
+                                                 Double speed,
+                                                 String status,
+                                                 LocalDateTime updateTime) {
+        VehicleLocation vehicleLocation = new VehicleLocation();
+        vehicleLocation.setVehicleId(vehicleId);
+        vehicleLocation.setDriverName(driverName);
+        vehicleLocation.setRouteId(routeId);
+        vehicleLocation.setRouteName(resolveRouteName(routeId, routeName));
+        vehicleLocation.setLatitude(latitude);
+        vehicleLocation.setLongitude(longitude);
+        vehicleLocation.setSpeed(speed);
+        vehicleLocation.setStatus(status);
+        vehicleLocation.setUpdateTime(updateTime);
+        return vehicleLocation;
+    }
+
+    private String resolveRouteName(String routeId, String routeName) {
+        if (routeName != null && !routeName.isBlank()) {
+            return routeName;
+        }
+
+        RouteInfo route = routeService.getRoute(routeId);
+        return route == null ? null : route.getRouteName();
     }
 
     private void fillBasicFields(VehicleLocation vehicleLocation, String vehicleId, String driverName, String routeId) {

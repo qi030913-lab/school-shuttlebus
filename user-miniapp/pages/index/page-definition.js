@@ -196,6 +196,18 @@ const pageDefinition = {
     this.applyVehicles(vehicles)
   },
 
+  handleSocketVehicleUpdate(vehicle) {
+    if (!vehicle || !vehicle.vehicleId) {
+      return
+    }
+
+    if (this.data.currentRouteId && vehicle.routeId !== this.data.currentRouteId) {
+      return
+    }
+
+    this.applyVehicleUpdate(vehicle)
+  },
+
   handleSocketParseError() {
   },
 
