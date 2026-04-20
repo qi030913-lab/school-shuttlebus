@@ -16,11 +16,13 @@ const DEFAULTS = {
   baseUrl: 'http://127.0.0.1:18080',
   backendPort: 18080,
   waitTimeoutSec: 120,
+  wsDrainWaitMs: 3000,
   overviewRequests: 400,
   overviewConcurrency: 40,
   locationRequests: 300,
   locationConcurrency: 20,
   wsSubscribers: 50,
+  diagnosticsPath: '/api/diagnostics/websocket',
   routeId: 'R1',
   vehicleId: 'BUS-LOAD-TEST',
   driverName: 'Load Test Driver',
@@ -36,6 +38,7 @@ Options:
   --start-backend                  Start backend-springboot before running tests.
   --backend-port <port>            Port used when starting backend. Default: ${DEFAULTS.backendPort}
   --wait-timeout-sec <sec>         Backend readiness timeout. Default: ${DEFAULTS.waitTimeoutSec}
+  --ws-drain-wait-ms <ms>          Extra wait after location benchmark for queued WebSocket messages. Default: ${DEFAULTS.wsDrainWaitMs}
   --driver-token <token>           Reuse an existing X-Driver-Token and skip DB session setup.
   --route-id <routeId>             Route used for overview and driver session. Default: ${DEFAULTS.routeId}
   --vehicle-id <vehicleId>         Vehicle ID used for load-test driver. Default: ${DEFAULTS.vehicleId}
@@ -45,6 +48,7 @@ Options:
   --location-requests <count>      POST /api/driver/location request count. Default: ${DEFAULTS.locationRequests}
   --location-concurrency <count>   POST /api/driver/location concurrency. Default: ${DEFAULTS.locationConcurrency}
   --ws-subscribers <count>         Number of WebSocket subscribers during location test. Default: ${DEFAULTS.wsSubscribers}
+  --diagnostics-path <path>        Server diagnostics endpoint used for reconciliation. Default: ${DEFAULTS.diagnosticsPath}
   --no-overview                    Skip the overview benchmark.
   --no-location                    Skip the location benchmark.
   --mysql-binary <path>            mysql client executable. Default: ${DEFAULTS.mysqlBinary}
@@ -105,6 +109,9 @@ function parseArgs(argv) {
       case '--wait-timeout-sec':
         options.waitTimeoutSec = Number(next());
         break;
+      case '--ws-drain-wait-ms':
+        options.wsDrainWaitMs = Number(next());
+        break;
       case '--driver-token':
         options.driverToken = next();
         break;
@@ -131,6 +138,9 @@ function parseArgs(argv) {
         break;
       case '--ws-subscribers':
         options.wsSubscribers = Number(next());
+        break;
+      case '--diagnostics-path':
+        options.diagnosticsPath = next();
         break;
       case '--no-overview':
         options.noOverview = true;
@@ -167,6 +177,7 @@ function parseArgs(argv) {
 
   validatePositiveInteger(options.backendPort, '--backend-port');
   validatePositiveInteger(options.waitTimeoutSec, '--wait-timeout-sec');
+  validateNonNegativeInteger(options.wsDrainWaitMs, '--ws-drain-wait-ms');
   validateNonNegativeInteger(options.overviewRequests, '--overview-requests');
   validatePositiveInteger(options.overviewConcurrency, '--overview-concurrency');
   validateNonNegativeInteger(options.locationRequests, '--location-requests');
@@ -394,6 +405,31 @@ async function requestJson(baseUrl, method, requestPath, body = null, headers = 
   });
 }
 
+async function tryFetchDiagnostics(baseUrl, diagnosticsPath, options) {
+  if (!diagnosticsPath) {
+    return null;
+  }
+
+  try {
+    const result = await requestJson(baseUrl, 'GET', diagnosticsPath);
+    if (
+      result.statusCode >= 200
+      && result.statusCode < 300
+      && result.data
+      && result.data.success !== false
+      && result.data.data
+      && typeof result.data.data === 'object'
+    ) {
+      return result.data.data;
+    }
+    logStep(options, 'diagnostics endpoint returned non-success payload: ' + formatFailure(result));
+    return null;
+  } catch (error) {
+    logStep(options, 'diagnostics endpoint unavailable: ' + error.message);
+    return null;
+  }
+}
+
 function isShuttleRoutesResponse(result) {
   return !!(
     result
@@ -555,6 +591,8 @@ async function openSubscribers(baseUrl, count) {
       sockets: [],
       getOpenCount: () => 0,
       getMessageCount: () => 0,
+      getCloseCount: () => 0,
+      getErrorCount: () => 0,
       closeAll: async () => {},
     };
   }
@@ -567,6 +605,8 @@ async function openSubscribers(baseUrl, count) {
   const sockets = [];
   let openCount = 0;
   let messageCount = 0;
+  let closeCount = 0;
+  let errorCount = 0;
 
   await Promise.all(Array.from({ length: count }, () => new Promise((resolve, reject) => {
     const socket = new WebSocket(wsUrl);
@@ -578,6 +618,12 @@ async function openSubscribers(baseUrl, count) {
     socket.addEventListener('message', () => {
       messageCount += 1;
     });
+    socket.addEventListener('close', () => {
+      closeCount += 1;
+    });
+    socket.addEventListener('error', () => {
+      errorCount += 1;
+    });
     socket.addEventListener('error', reject, { once: true });
   })));
 
@@ -585,6 +631,8 @@ async function openSubscribers(baseUrl, count) {
     sockets,
     getOpenCount: () => openCount,
     getMessageCount: () => messageCount,
+    getCloseCount: () => closeCount,
+    getErrorCount: () => errorCount,
     closeAll: async () => {
       await Promise.all(sockets.map((socket) => new Promise((resolve) => {
         let settled = false;
@@ -620,6 +668,7 @@ async function runLocationScenario(options, token) {
     throw new Error(`Failed to start trip before location benchmark: ${startResult.raw || JSON.stringify(startResult.data)}`);
   }
 
+  const diagnosticsBefore = await tryFetchDiagnostics(options.baseUrl, options.diagnosticsPath, options);
   const subscribers = await openSubscribers(options.baseUrl, options.wsSubscribers);
   await delay(500);
 
@@ -638,17 +687,67 @@ async function runLocationScenario(options, token) {
     });
   });
 
-  await delay(1000);
+  await delay(options.wsDrainWaitMs);
   const websocketMessagesReceived = subscribers.getMessageCount();
+  const websocketCloseEvents = subscribers.getCloseCount();
+  const websocketErrorEvents = subscribers.getErrorCount();
   await subscribers.closeAll();
   await stopTrip(options.baseUrl, token).catch(() => null);
+  const diagnosticsAfter = await tryFetchDiagnostics(options.baseUrl, options.diagnosticsPath, options);
+
+  const diagnosticsDelta = diagnosticsBefore && diagnosticsAfter
+    ? diffNumericObjects(diagnosticsBefore, diagnosticsAfter)
+    : null;
+  const expectedBroadcastMessages = benchmarkResult.ok * subscribers.getOpenCount();
+  const serverBroadcastDelivered = diagnosticsDelta && Number.isFinite(diagnosticsDelta.broadcastDelivered)
+    ? diagnosticsDelta.broadcastDelivered
+    : null;
+  const serverBroadcastAttempts = diagnosticsDelta && Number.isFinite(diagnosticsDelta.broadcastAttempts)
+    ? diagnosticsDelta.broadcastAttempts
+    : null;
 
   return {
     name: 'POST /api/driver/location',
     websocketSubscribers: subscribers.getOpenCount(),
     websocketMessagesReceived,
+    websocketCloseEvents,
+    websocketErrorEvents,
+    websocketDrainWaitMs: options.wsDrainWaitMs,
+    expectedBroadcastMessages,
+    serverBroadcastAttempts,
+    serverBroadcastDelivered,
+    clientReceiveRate: expectedBroadcastMessages > 0
+      ? round((websocketMessagesReceived / expectedBroadcastMessages) * 100)
+      : null,
+    serverDeliverRate: expectedBroadcastMessages > 0 && serverBroadcastDelivered !== null
+      ? round((serverBroadcastDelivered / expectedBroadcastMessages) * 100)
+      : null,
+    diagnosticsBefore,
+    diagnosticsAfter,
+    diagnosticsDelta,
     ...benchmarkResult,
   };
+}
+
+function diffNumericObjects(before, after) {
+  const diff = {};
+  const keys = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
+  for (const key of keys) {
+    const beforeValue = before ? before[key] : undefined;
+    const afterValue = after ? after[key] : undefined;
+    if (typeof beforeValue === 'number' && typeof afterValue === 'number') {
+      diff[key] = afterValue - beforeValue;
+      continue;
+    }
+    if (beforeValue === undefined && typeof afterValue === 'number') {
+      diff[key] = afterValue;
+      continue;
+    }
+    if (typeof afterValue === 'number') {
+      diff[key] = afterValue;
+    }
+  }
+  return diff;
 }
 
 async function main() {

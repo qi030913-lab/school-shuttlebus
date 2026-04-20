@@ -6,10 +6,12 @@ import com.example.shuttle.model.RouteOverview;
 import com.example.shuttle.model.VehicleLocation;
 import com.example.shuttle.service.RouteService;
 import com.example.shuttle.service.VehicleLocationService;
+import com.example.shuttle.ws.VehicleWebSocketHandler;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
 import java.util.List;
 
 @RestController
@@ -18,10 +20,14 @@ public class UserController {
 
     private final VehicleLocationService vehicleLocationService;
     private final RouteService routeService;
+    private final VehicleWebSocketHandler vehicleWebSocketHandler;
 
-    public UserController(VehicleLocationService vehicleLocationService, RouteService routeService) {
+    public UserController(VehicleLocationService vehicleLocationService,
+                          RouteService routeService,
+                          VehicleWebSocketHandler vehicleWebSocketHandler) {
         this.vehicleLocationService = vehicleLocationService;
         this.routeService = routeService;
+        this.vehicleWebSocketHandler = vehicleWebSocketHandler;
     }
 
     @GetMapping("/common/routes")
@@ -50,5 +56,10 @@ public class UserController {
         overview.setRoute(routeService.getRoute(routeId));
         overview.setVehicles(vehicleLocationService.getByRouteId(routeId));
         return ResponseEntity.ok(ApiResponse.ok(overview));
+    }
+
+    @GetMapping(\u0022/diagnostics/websocket\u0022)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getWebSocketDiagnostics() {
+        return ResponseEntity.ok(ApiResponse.ok(vehicleWebSocketHandler.snapshotStats()));
     }
 }

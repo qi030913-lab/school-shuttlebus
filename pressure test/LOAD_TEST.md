@@ -130,6 +130,32 @@ node .\load-test.js --base-url http://127.0.0.1:18080 --driver-token your-token
 - `groupedFailures`：按错误原因聚合后的失败统计
 - `websocketSubscribers`：已建立的 WebSocket 订阅数
 - `websocketMessagesReceived`：压测期间收到的 WebSocket 消息数
+- `websocketCloseEvents` / `websocketErrorEvents`：压测期间客户端侧的关闭与错误事件数
+- `expectedBroadcastMessages`：按 `成功上报数 * WebSocket 订阅数` 计算出的理论广播条数
+- `serverBroadcastDelivered`：服务端诊断口统计到的实际广播发送条数
+- `clientReceiveRate`：客户端实际收到消息 / 理论广播数
+- `serverDeliverRate`：服务端实际发送消息 / 理论广播数
+- `diagnosticsBefore` / `diagnosticsAfter` / `diagnosticsDelta`：服务端诊断口的前后快照与差值
+
+## 对账模式
+
+如果你怀疑 `websocketMessagesReceived` 偏低，不要直接下结论说后端丢消息了。现在脚本会优先访问：
+
+- `/api/diagnostics/websocket`
+
+然后同时给出：
+
+- 客户端收到多少
+- 服务端实际发了多少
+- 两边差了多少
+
+推荐命令：
+
+```powershell
+node .\load-test.js --base-url http://127.0.0.1:18080 --no-overview --location-requests 300 --location-concurrency 10 --ws-subscribers 1000 --ws-drain-wait-ms 3000 --verbose
+```
+
+如果客户端统计偏低，但 `serverBroadcastDelivered` 接近 `expectedBroadcastMessages`，说明更可能是压测机本身的 Node 事件循环、消息回调处理或收尾等待时间不够，而不是服务端广播失败。
 
 ## 推荐压测流程
 
