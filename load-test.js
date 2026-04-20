@@ -226,7 +226,7 @@ function parseSpringDatasourceConfig(configPath) {
 }
 
 function escapeSql(value) {
-  return String(value).replace(/'/g, '');
+  return String(value).split(`'`).join(`''`);
 }
 
 function formatFailure(result) {
@@ -656,15 +656,20 @@ async function main() {
     return;
   }
 
-  const datasourceConfig = parseSpringDatasourceConfig(SPRING_CONFIG_PATH);
-  const mysqlConfig = {
-    binary: options.mysqlBinary,
-    host: options.mysqlHost || datasourceConfig.host,
-    port: options.mysqlPort || datasourceConfig.port,
-    user: options.mysqlUser || datasourceConfig.user,
-    password: options.mysqlPassword || datasourceConfig.password,
-    database: options.mysqlDatabase || datasourceConfig.database,
-  };
+  const shouldRunLocation = !options.noLocation && options.locationRequests > 0;
+
+  let mysqlConfig = null;
+  if (shouldRunLocation) {
+    const datasourceConfig = parseSpringDatasourceConfig(SPRING_CONFIG_PATH);
+    mysqlConfig = {
+      binary: options.mysqlBinary,
+      host: options.mysqlHost || datasourceConfig.host,
+      port: options.mysqlPort || datasourceConfig.port,
+      user: options.mysqlUser || datasourceConfig.user,
+      password: options.mysqlPassword || datasourceConfig.password,
+      database: options.mysqlDatabase || datasourceConfig.database,
+    };
+  }
 
   let backendPid = null;
   if (options.startBackend) {
@@ -675,24 +680,35 @@ async function main() {
   logStep(options, 'waiting for backend at ' + options.baseUrl);
   await waitForBackend(options.baseUrl, options.waitTimeoutSec);
 
-  logStep(options, 'reading baseline history count');
-  const historyCountBefore = await tryQueryCount(mysqlConfig, 'vehicle_location_history', options);
-  logStep(options, 'ensuring driver token');
-  const tokenInfo = await ensureDriverToken(options.baseUrl, mysqlConfig, options);
-  const token = tokenInfo.token;
+  let historyCountBefore = null;
+  let historyCountAfter = null;
+  let tokenInfo = {
+    token: null,
+    source: null,
+    note: null,
+  };
+
+  if (shouldRunLocation) {
+    logStep(options, 'reading baseline history count');
+    historyCountBefore = await tryQueryCount(mysqlConfig, 'vehicle_location_history', options);
+    logStep(options, 'ensuring driver token');
+    tokenInfo = await ensureDriverToken(options.baseUrl, mysqlConfig, options);
+  }
 
   const results = [];
   if (!options.noOverview && options.overviewRequests > 0) {
     logStep(options, 'running overview benchmark');
     results.push(await runOverviewScenario(options));
   }
-  if (!options.noLocation && options.locationRequests > 0) {
+  if (shouldRunLocation) {
     logStep(options, 'running location benchmark');
-    results.push(await runLocationScenario(options, token));
+    results.push(await runLocationScenario(options, tokenInfo.token));
   }
 
-  logStep(options, 'reading final history count');
-  const historyCountAfter = await tryQueryCount(mysqlConfig, 'vehicle_location_history', options);
+  if (shouldRunLocation) {
+    logStep(options, 'reading final history count');
+    historyCountAfter = await tryQueryCount(mysqlConfig, 'vehicle_location_history', options);
+  }
 
   const output = {
     baseUrl: options.baseUrl,
