@@ -6,7 +6,9 @@ const path = require('path');
 const { performance } = require('perf_hooks');
 const { execFile, spawn } = require('child_process');
 
-const REPO_ROOT = __dirname;
+const REPO_ROOT = fs.existsSync(path.join(__dirname, 'backend-springboot'))
+  ? __dirname
+  : path.resolve(__dirname, '..');
 const BACKEND_DIR = path.join(REPO_ROOT, 'backend-springboot');
 const SPRING_CONFIG_PATH = path.join(BACKEND_DIR, 'src', 'main', 'resources', 'application.yml');
 
