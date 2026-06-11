@@ -1,5 +1,4 @@
 const socketModule = require('../../../common/socket')
-const locationRuntime = require('./location-runtime')
 
 const VEHICLE_MAP_ID = 'vehicleMap'
 const POLL_INTERVAL_MS = 15000
