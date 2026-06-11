@@ -203,6 +203,48 @@ class DriverControllerTest {
     }
 
     @Test
+    void uploadLocationReturnsBadRequestWhenLatitudeIsInvalid() throws Exception {
+        mockMvc.perform(post("/api/driver/location")
+                        .header("X-Driver-Token", "token-upload")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "latitude": 123.0,
+                                  "longitude": 117.123456,
+                                  "speed": 8.5
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("纬度必须在 -90 到 90 之间"));
+
+        verify(driverSessionService, never()).requireValidToken("token-upload");
+        verify(vehicleLocationService, never()).updateLocation(anyString(), anyString(), anyString(), any(), any(), any());
+        verify(vehicleWebSocketHandler, never()).broadcast(anyString());
+    }
+
+    @Test
+    void uploadLocationReturnsBadRequestWhenSpeedIsNegative() throws Exception {
+        mockMvc.perform(post("/api/driver/location")
+                        .header("X-Driver-Token", "token-upload")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "latitude": 36.123456,
+                                  "longitude": 117.123456,
+                                  "speed": -1
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("速度不能为负数"));
+
+        verify(driverSessionService, never()).requireValidToken("token-upload");
+        verify(vehicleLocationService, never()).updateLocation(anyString(), anyString(), anyString(), any(), any(), any());
+        verify(vehicleWebSocketHandler, never()).broadcast(anyString());
+    }
+
+    @Test
     void uploadLocationReturnsUnauthorizedWhenDriverTokenIsMissingOrInvalid() throws Exception {
         when(driverSessionService.requireValidToken(null))
                 .thenThrow(new IllegalStateException("Login token is invalid or expired"));

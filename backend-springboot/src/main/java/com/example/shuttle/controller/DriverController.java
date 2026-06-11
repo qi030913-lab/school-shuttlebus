@@ -95,6 +95,7 @@ public class DriverController {
     @PostMapping("/location")
     public ResponseEntity<ApiResponse<VehicleLocation>> uploadLocation(@RequestBody LocationUploadRequest request,
                                                                        HttpServletRequest servletRequest) {
+        validateLocationUploadRequest(request);
         DriverAccount account = requireDriverAccount(servletRequest);
         VehicleLocation location = vehicleLocationService.updateLocation(
                 account.getVehicleId(),
@@ -111,6 +112,12 @@ public class DriverController {
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ApiResponse<Object>> handleIllegalState(IllegalStateException ex) {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(new ApiResponse<>(false, ex.getMessage(), null));
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ApiResponse<Object>> handleIllegalArgument(IllegalArgumentException ex) {
+        return ResponseEntity.badRequest()
                 .body(new ApiResponse<>(false, ex.getMessage(), null));
     }
 
@@ -142,6 +149,27 @@ public class DriverController {
 
     private boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    private void validateLocationUploadRequest(LocationUploadRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("位置上报参数不能为空");
+        }
+
+        Double latitude = request.getLatitude();
+        if (latitude == null || latitude < -90 || latitude > 90) {
+            throw new IllegalArgumentException("纬度必须在 -90 到 90 之间");
+        }
+
+        Double longitude = request.getLongitude();
+        if (longitude == null || longitude < -180 || longitude > 180) {
+            throw new IllegalArgumentException("经度必须在 -180 到 180 之间");
+        }
+
+        Double speed = request.getSpeed();
+        if (speed != null && speed < 0) {
+            throw new IllegalArgumentException("速度不能为负数");
+        }
     }
 
     private void pushVehicleUpdate(VehicleLocation location) {
