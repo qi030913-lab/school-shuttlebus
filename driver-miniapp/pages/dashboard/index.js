@@ -1,9 +1,10 @@
-const { request } = require('../../common/request')
-const { createDashboardActionsModule } = require('../../common/dashboardActions')
+const { createDashboardTestActionsModule } = require('../../common/dashboardActions')
 const { createDashboardTestRouteModule } = require('../../common/testRoute')
 const stateHelpers = require('./modules/state-helpers')
 const runtimeModule = require('./modules/runtime')
 const locationTrackingModule = require('./modules/location-tracking')
+const tripActionsModule = require('./modules/trip-actions')
+const uploadActionsModule = require('./modules/upload-actions')
 const {
   UPLOAD_THROTTLE_MS,
   TEST_START_LATITUDE,
@@ -16,9 +17,6 @@ const {
   TEST_MANUAL_ROUTE_POINTS,
   TENCENT_MAP_DIRECTION_KEY,
   TENCENT_MAP_DIRECTION_MODES,
-  TRIP_STATUS_CODE_RUNNING,
-  TRIP_STATUS_RUNNING,
-  TRIP_STATUS_STOPPED,
   MESSAGES,
   createDashboardData
 } = require('./modules/constants')
@@ -36,23 +34,8 @@ const testRouteModule = createDashboardTestRouteModule({
   tencentMapDirectionModes: TENCENT_MAP_DIRECTION_MODES
 })
 
-const actionsModule = createDashboardActionsModule({
-  request,
-  uploadThrottleMs: UPLOAD_THROTTLE_MS,
+const testActionsModule = createDashboardTestActionsModule({
   testLocationIntervalMs: TEST_LOCATION_INTERVAL_MS,
-  tripStatusRunningCode: TRIP_STATUS_CODE_RUNNING,
-  tripStatusRunning: TRIP_STATUS_RUNNING,
-  tripStatusStopped: TRIP_STATUS_STOPPED,
-  messageFirstLocationFailed: MESSAGES.firstLocationFailed,
-  messageTripStarted: MESSAGES.tripStarted,
-  messageTripStartedCheckLocation: MESSAGES.tripStartedCheckLocation,
-  messageTripStartFailed: MESSAGES.tripStartFailed,
-  messageTripStopped: MESSAGES.tripStopped,
-  messageTripStopFailed: MESSAGES.tripStopFailed,
-  messageStartTripFirst: MESSAGES.startTripFirst,
-  messageLocationPermissionMissing: MESSAGES.locationPermissionMissing,
-  messageEnableGps: MESSAGES.enableGps,
-  messageLocationFailed: MESSAGES.locationFailed,
   messageTestStopped: MESSAGES.testStopped,
   messageTestRoutePreparing: MESSAGES.testRoutePreparing,
   messagePlanningRoute: MESSAGES.planningRoute,
@@ -62,9 +45,7 @@ const actionsModule = createDashboardActionsModule({
   messageTestStartDriving: MESSAGES.testStartDriving,
   messageTestStartWalking: MESSAGES.testStartWalking,
   messageTestStartManual: MESSAGES.testStartManual,
-  messageTestStartFallback: MESSAGES.testStartFallback,
-  messageUploadSuccess: MESSAGES.uploadSuccess,
-  messageUploadFailed: MESSAGES.uploadFailed
+  messageTestStartFallback: MESSAGES.testStartFallback
 })
 
 module.exports = Object.assign(
@@ -73,6 +54,8 @@ module.exports = Object.assign(
   stateHelpers,
   runtimeModule,
   locationTrackingModule,
+  tripActionsModule,
+  uploadActionsModule,
   testRouteModule,
-  actionsModule
+  testActionsModule
 )
