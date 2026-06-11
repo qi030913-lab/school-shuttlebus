@@ -1,14 +1,9 @@
-const socketModule = require('../../common/socket')
-const pageHelpers = require('../../common/pageHelpers')
-const overviewModule = require('../../common/vehiclesOverview')
-const presentationModule = require('../../common/vehiclesPresentation')
-
 const POLL_INTERVAL_MS = 15000
 const SOCKET_RETRY_BASE_MS = 2000
 const SOCKET_RETRY_MAX_MS = 15000
 
-const pageDefinition = {
-  data: {
+function createVehiclesData() {
+  return {
     routeId: '',
     routeName: '',
     serviceTime: '',
@@ -22,7 +17,11 @@ const pageDefinition = {
     pageTitle: '车辆明细',
     pageSubtitle: '实时展示司机、状态、速度、经纬度与更新时间',
     emptyText: '当前线路暂时没有在线摆渡车'
-  },
+  }
+}
+
+module.exports = {
+  createVehiclesData,
 
   async onLoad(options) {
     this.socketTask = null
@@ -83,68 +82,5 @@ const pageDefinition = {
       this.socketTask = null
     }
     this.vehicleMotionMap = {}
-  },
-
-  filterSocketVehicles(vehicles) {
-    return this.filterVehicles(vehicles)
-  },
-
-  handleSocketVehicles(vehicles) {
-    this.applyVehicles(vehicles)
-  },
-
-  handleSocketVehicleUpdate(vehicle) {
-    if (!vehicle || !vehicle.vehicleId) {
-      return
-    }
-
-    if (this.data.detailMode) {
-      if (vehicle.vehicleId !== this.data.vehicleId) {
-        return
-      }
-    } else if (this.data.routeId && vehicle.routeId !== this.data.routeId) {
-      return
-    }
-
-    this.applyVehicleUpdate(vehicle)
-  },
-
-  handleSocketParseError() {
-  },
-
-  setSocketStatus(status) {
-    const statusMap = {
-      connecting: {
-        text: '实时连接中',
-        className: 'status-connecting'
-      },
-      connected: {
-        text: '实时已连接',
-        className: 'status-connected'
-      },
-      reconnecting: {
-        text: '正在重连',
-        className: 'status-reconnecting'
-      },
-      disconnected: {
-        text: '实时已断开',
-        className: 'status-disconnected'
-      }
-    }
-
-    const current = statusMap[status] || statusMap.disconnected
-    this.setData({
-      socketStatusText: current.text,
-      socketStatusClass: current.className
-    })
   }
 }
-
-module.exports = Object.assign(
-  {},
-  pageDefinition,
-  socketModule,
-  pageHelpers,
-  overviewModule,
-  presentationModule
-)

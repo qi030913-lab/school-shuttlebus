@@ -1,4 +1,4 @@
-const { request } = require('./request')
+const { request } = require('../../../common/request')
 
 module.exports = {
   getVehiclesOverviewErrorMessage() {
@@ -36,7 +36,7 @@ module.exports = {
         serviceTime: route.serviceTime || this.data.serviceTime
       })
       this.applyVehicles(Array.isArray(overview.vehicles) ? overview.vehicles : [])
-    } catch (e) {
+    } catch (error) {
       wx.showToast({
         title: this.getVehiclesOverviewErrorMessage(),
         icon: 'none'
