@@ -39,6 +39,18 @@ public class RouteService {
         return list.get(0);
     }
 
+    public RouteInfo requireRoute(String routeId) {
+        if (routeId == null || routeId.isBlank()) {
+            throw new IllegalArgumentException("线路不能为空");
+        }
+
+        RouteInfo route = getRoute(routeId);
+        if (route == null) {
+            throw new IllegalArgumentException("线路不存在: " + routeId);
+        }
+        return route;
+    }
+
     private RouteInfo mapRoute(ResultSet rs, int rowNum) throws SQLException {
         RouteInfo route = new RouteInfo();
         route.setRouteId(rs.getString("route_id"));

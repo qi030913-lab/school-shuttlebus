@@ -15,13 +15,16 @@ import java.util.List;
 public class DriverAccountService {
 
     private final JdbcTemplate jdbcTemplate;
+    private final RouteService routeService;
 
-    public DriverAccountService(JdbcTemplate jdbcTemplate) {
+    public DriverAccountService(JdbcTemplate jdbcTemplate, RouteService routeService) {
         this.jdbcTemplate = jdbcTemplate;
+        this.routeService = routeService;
     }
 
     @Transactional
     public DriverAccount bindOrRegisterByOpenId(String openId, String driverName, String vehicleId, String routeId) {
+        routeService.requireRoute(routeId);
         DriverAccount existingByOpenId = findByOpenId(openId);
         DriverAccount existingByVehicleId = findByVehicleId(vehicleId);
 

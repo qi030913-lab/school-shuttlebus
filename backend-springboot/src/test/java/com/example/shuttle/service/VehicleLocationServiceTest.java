@@ -46,7 +46,9 @@ class VehicleLocationServiceTest {
         String vehicleId = "BUS-01";
         VehicleLocation current = vehicle(vehicleId, "driver-a", "R1", 36.111111, 117.222222, 12.5, "STOPPED");
         VehicleLocation started = vehicle(vehicleId, "driver-a", "R1", 36.111111, 117.222222, 0.0, "RUNNING");
+        RouteInfo route = route("R1", "route-one");
 
+        when(routeService.requireRoute("R1")).thenReturn(route);
         mockVehicleQuery(vehicleId, List.of(current), List.of(started));
 
         VehicleLocation result = service.startTrip(vehicleId, "driver-a", "R1");
@@ -88,12 +90,10 @@ class VehicleLocationServiceTest {
         String vehicleId = "BUS-02";
         VehicleLocation current = vehicle(vehicleId, "driver-b", "R2", 36.200000, 117.200000, 5.0, "RUNNING");
         VehicleLocation updated = vehicle(vehicleId, "driver-b", "R2", 36.234567, 117.345678, 8.5, "RUNNING");
-        RouteInfo route = new RouteInfo();
-        route.setRouteId("R2");
-        route.setRouteName("route-two");
+        RouteInfo route = route("R2", "route-two");
 
         mockVehicleQuery(vehicleId, List.of(current), List.of(updated));
-        when(routeService.getRoute("R2")).thenReturn(route);
+        when(routeService.requireRoute("R2")).thenReturn(route);
 
         VehicleLocation result = service.updateLocation(vehicleId, "driver-b", "R2", 36.234567, 117.345678, 8.5);
 
@@ -120,6 +120,28 @@ class VehicleLocationServiceTest {
         );
     }
 
+    @Test
+    void startTripThrowsWhenRouteDoesNotExist() {
+        when(routeService.requireRoute("R404")).thenThrow(new IllegalArgumentException("线路不存在: R404"));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.startTrip("BUS-01", "driver-a", "R404"));
+
+        assertEquals("线路不存在: R404", ex.getMessage());
+        verify(jdbcTemplate, never()).update(contains("INSERT INTO vehicle_runtime"), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void updateLocationThrowsWhenRouteDoesNotExist() {
+        when(routeService.requireRoute("R404")).thenThrow(new IllegalArgumentException("线路不存在: R404"));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.updateLocation("BUS-01", "driver-a", "R404", 36.123456, 117.123456, 8.0));
+
+        assertEquals("线路不存在: R404", ex.getMessage());
+        verify(jdbcTemplate, never()).update(contains("INSERT INTO vehicle_runtime"), any(), any(), any(), any(), any(), any(), any());
+    }
+
     @SafeVarargs
     private final void mockVehicleQuery(String vehicleId, List<VehicleLocation>... results) {
         when(jdbcTemplate.query(anyString(), rowMapper(), eq(vehicleId)))
@@ -142,5 +164,12 @@ class VehicleLocationServiceTest {
         location.setSpeed(speed);
         location.setStatus(status);
         return location;
+    }
+
+    private RouteInfo route(String routeId, String routeName) {
+        RouteInfo route = new RouteInfo();
+        route.setRouteId(routeId);
+        route.setRouteName(routeName);
+        return route;
     }
 }

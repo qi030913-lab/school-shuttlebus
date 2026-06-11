@@ -2,6 +2,7 @@ package com.example.shuttle.service;
 
 import com.example.shuttle.exception.DriverAccountConflictException;
 import com.example.shuttle.model.DriverAccount;
+import com.example.shuttle.model.RouteInfo;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,11 +28,14 @@ class DriverAccountServiceTest {
     @Mock
     private JdbcTemplate jdbcTemplate;
 
+    @Mock
+    private RouteService routeService;
+
     private DriverAccountService service;
 
     @BeforeEach
     void setUp() {
-        service = new DriverAccountService(jdbcTemplate);
+        service = new DriverAccountService(jdbcTemplate, routeService);
     }
 
     @Test
@@ -39,6 +43,7 @@ class DriverAccountServiceTest {
         String openId = "openid-new";
         String vehicleId = "BUS-01";
 
+        when(routeService.requireRoute("R2")).thenReturn(route("R2"));
         mockOpenIdQuery(openId, List.of());
         mockVehicleQuery(vehicleId, List.of(account("openid-old", "Old Driver", vehicleId, "R1")));
 
@@ -54,6 +59,7 @@ class DriverAccountServiceTest {
         String routeId = "R1";
         DriverAccount insertedAccount = account(openId, driverName, vehicleId, routeId);
 
+        when(routeService.requireRoute(routeId)).thenReturn(route(routeId));
         mockOpenIdQuery(openId, List.of(), List.of(insertedAccount));
         mockVehicleQuery(vehicleId, List.of());
 
@@ -79,6 +85,7 @@ class DriverAccountServiceTest {
         DriverAccount existingAccount = account(openId, "Alice", "BUS-01", "R1");
         DriverAccount updatedAccount = account(openId, driverName, vehicleId, routeId);
 
+        when(routeService.requireRoute(routeId)).thenReturn(route(routeId));
         mockOpenIdQuery(openId, List.of(existingAccount), List.of(updatedAccount));
         mockVehicleQuery(vehicleId, List.of());
 
@@ -94,6 +101,16 @@ class DriverAccountServiceTest {
                 eq(routeId),
                 eq(openId)
         );
+    }
+
+    @Test
+    void bindOrRegisterByOpenIdThrowsWhenRouteDoesNotExist() {
+        when(routeService.requireRoute("R404")).thenThrow(new IllegalArgumentException("线路不存在: R404"));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.bindOrRegisterByOpenId("openid-404", "Alice", "BUS-01", "R404"));
+
+        assertEquals("线路不存在: R404", ex.getMessage());
     }
 
     @SafeVarargs
@@ -121,5 +138,12 @@ class DriverAccountServiceTest {
         account.setRouteId(routeId);
         account.setEnabled(true);
         return account;
+    }
+
+    private RouteInfo route(String routeId) {
+        RouteInfo route = new RouteInfo();
+        route.setRouteId(routeId);
+        route.setRouteName("route-" + routeId.toLowerCase());
+        return route;
     }
 }

@@ -25,6 +25,7 @@ public class VehicleLocationService {
     }
 
     public VehicleLocation startTrip(String vehicleId, String driverName, String routeId) {
+        RouteInfo route = routeService.requireRoute(routeId);
         VehicleLocation current = getByVehicleId(vehicleId);
         Double latitude = current == null ? null : current.getLatitude();
         Double longitude = current == null ? null : current.getLongitude();
@@ -38,7 +39,7 @@ public class VehicleLocationService {
                 vehicleId,
                 driverName,
                 routeId,
-                current == null ? null : current.getRouteName(),
+                route.getRouteName(),
                 latitude,
                 longitude,
                 speed,
@@ -79,6 +80,7 @@ public class VehicleLocationService {
     }
 
     public VehicleLocation updateLocation(String vehicleId, String driverName, String routeId, Double latitude, Double longitude, Double speed) {
+        RouteInfo route = routeService.requireRoute(routeId);
         VehicleLocation current = getByVehicleId(vehicleId);
         if (current == null || !isRunningStatus(current.getStatus())) {
             throw new TripStateException("请先开始发车后再上传位置");
@@ -89,7 +91,7 @@ public class VehicleLocationService {
                 vehicleId,
                 driverName,
                 routeId,
-                current.getRouteName(),
+                route.getRouteName(),
                 latitude,
                 longitude,
                 speed,
