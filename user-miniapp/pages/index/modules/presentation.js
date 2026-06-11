@@ -1,128 +1,69 @@
 const {
-  calculateDistanceMeters,
-  parseUpdateTimeToTimestamp,
   resolveVehicleCurrentSpeed,
   buildVehicleMotionSnapshot
-} = require('./vehicleState')
+} = require('../../../common/vehicleState')
+const {
+  normalizeCoordinatePair,
+  dedupeVehicleRecordsById,
+  resolveIncomingVehicleRecords
+} = require('../../shared/modules/vehicle-records')
+const {
+  getVehicleDistanceText,
+  buildVehicleSpeedPresentation
+} = require('../../shared/modules/vehicle-display')
 
 const MIN_VEHICLE_HEADING_UPDATE_DISTANCE_METERS = 5
 
 module.exports = {
+  normalizeCoordinatePair(latitudeValue, longitudeValue, debugSource = '') {
+    const normalized = normalizeCoordinatePair(latitudeValue, longitudeValue)
+
+    if (
+      debugSource
+      && typeof this.logLocationDebug === 'function'
+      && normalized.latitude === null
+      && normalized.longitude === null
+    ) {
+      this.logLocationDebug(`${debugSource}-coordinate-invalid`, {
+        latitudeValue,
+        longitudeValue
+      })
+    }
+
+    if (
+      debugSource
+      && typeof this.logLocationDebug === 'function'
+      && normalized.latitude !== null
+      && normalized.longitude !== null
+      && Number(latitudeValue) === normalized.longitude
+      && Number(longitudeValue) === normalized.latitude
+      && Number(latitudeValue) !== normalized.latitude
+    ) {
+      this.logLocationDebug(`${debugSource}-coordinate-swapped`, {
+        latitudeValue,
+        longitudeValue,
+        normalizedLatitude: normalized.latitude,
+        normalizedLongitude: normalized.longitude
+      })
+    }
+
+    return normalized
+  },
+
   isVehicleVisibleToUser(item) {
     return !!(item && String(item.status || '').toUpperCase() === 'RUNNING')
   },
 
   dedupeVehiclesById(vehicles) {
-    const list = Array.isArray(vehicles) ? vehicles : []
-    const deduped = []
-    const indexMap = {}
-
-    list.forEach((item, index) => {
-      if (!item || !item.vehicleId) {
-        deduped.push(item)
-        return
-      }
-
-      const key = String(item.vehicleId)
-      const existingIndex = indexMap[key]
-      if (existingIndex === undefined) {
-        indexMap[key] = deduped.length
-        deduped.push(item)
-        return
-      }
-
-      if (this.shouldReplaceVehicleRecord(deduped[existingIndex], item, index)) {
-        deduped[existingIndex] = item
-      }
-    })
-
-    return deduped.filter(Boolean)
-  },
-
-  shouldReplaceVehicleRecord(currentItem, nextItem) {
-    const currentUpdateAt = parseUpdateTimeToTimestamp(currentItem && currentItem.updateTime)
-    const nextUpdateAt = parseUpdateTimeToTimestamp(nextItem && nextItem.updateTime)
-
-    if (currentUpdateAt !== null && nextUpdateAt !== null && currentUpdateAt !== nextUpdateAt) {
-      return nextUpdateAt > currentUpdateAt
-    }
-
-    if (currentUpdateAt === null && nextUpdateAt !== null) {
-      return true
-    }
-
-    if (currentUpdateAt !== null && nextUpdateAt === null) {
-      return false
-    }
-
-    const currentLocation = this.normalizeCoordinatePair(
-      currentItem && currentItem.latitude,
-      currentItem && currentItem.longitude
-    )
-    const nextLocation = this.normalizeCoordinatePair(
-      nextItem && nextItem.latitude,
-      nextItem && nextItem.longitude
-    )
-    const currentHasLocation = currentLocation.latitude !== null && currentLocation.longitude !== null
-    const nextHasLocation = nextLocation.latitude !== null && nextLocation.longitude !== null
-
-    if (currentHasLocation !== nextHasLocation) {
-      return nextHasLocation
-    }
-
-    return true
-  },
-
-  buildVehicleDataMap(vehicles) {
-    const vehicleDataMap = {}
-    ;(Array.isArray(vehicles) ? vehicles : []).forEach((item) => {
-      if (item && item.vehicleId) {
-        vehicleDataMap[String(item.vehicleId)] = item
-      }
-    })
-    return vehicleDataMap
+    return dedupeVehicleRecordsById(vehicles)
   },
 
   resolveIncomingVehicleRecords(vehicles) {
-    const previousVehicleDataMap = this.buildVehicleDataMap(this.latestVehiclesRaw)
-
-    return (Array.isArray(vehicles) ? vehicles : []).map((item) => {
-      if (!item || !item.vehicleId) {
-        return item
-      }
-
-      const previousMotion = this.vehicleMotionMap[item.vehicleId] || null
-      const previousVehicle = previousVehicleDataMap[String(item.vehicleId)] || null
-      const incomingUpdateAt = parseUpdateTimeToTimestamp(item.updateTime)
-      const previousUpdateAt = previousMotion && Number.isFinite(previousMotion.timestamp)
-        ? previousMotion.timestamp
-        : parseUpdateTimeToTimestamp(previousVehicle && previousVehicle.updateTime)
-
-      if (
-        incomingUpdateAt !== null
-        && previousUpdateAt !== null
-        && incomingUpdateAt < previousUpdateAt
-        && previousVehicle
-      ) {
-        return previousVehicle
-      }
-
-      return item
-    })
+    return resolveIncomingVehicleRecords(vehicles, this.latestVehiclesRaw, this.vehicleMotionMap)
   },
 
   getVehicleDistanceText(latitude, longitude) {
-    if (!this.userLocation || latitude === null || longitude === null) {
-      return '\u672a\u5f00\u542f\u7528\u6237\u5b9a\u4f4d'
-    }
-
-    const distanceMeters = calculateDistanceMeters(
-      this.userLocation.latitude,
-      this.userLocation.longitude,
-      latitude,
-      longitude
-    )
-    return `\u8ddd\u79bb\u4f60${this.formatDistance(distanceMeters)}`
+    return getVehicleDistanceText(this.userLocation, latitude, longitude)
   },
 
   refreshVehiclePresentation() {
@@ -207,7 +148,9 @@ module.exports = {
 
     this.clearVehicleMarkerDataSyncTimer()
     nextState.markers = this.mergeVehicleAndUserMarkers(
-      this.isAndroidPlatform() ? vehicleMarkers : this.buildVehicleAnimationStartMarkers(previousVehicleMarkers, vehicleMarkers),
+      this.isAndroidPlatform()
+        ? vehicleMarkers
+        : this.buildVehicleAnimationStartMarkers(previousVehicleMarkers, vehicleMarkers),
       userMarker
     )
 
@@ -236,7 +179,7 @@ module.exports = {
         : 0
     }
 
-    const movedDistanceMeters = calculateDistanceMeters(
+    const movedDistanceMeters = this.calculateDistanceMeters(
       previousMotion.latitude,
       previousMotion.longitude,
       latitude,
@@ -256,6 +199,10 @@ module.exports = {
       - Math.sin(startLatitude) * Math.cos(endLatitude) * Math.cos(deltaLongitude)
     const bearing = Math.atan2(y, x) * 180 / Math.PI
     return (bearing + 360) % 360
+  },
+
+  calculateDistanceMeters(lat1, lng1, lat2, lng2) {
+    return require('../../../common/vehicleState').calculateDistanceMeters(lat1, lng1, lat2, lng2)
   },
 
   decorateVehicle(item, receivedAt = Date.now()) {
@@ -287,6 +234,7 @@ module.exports = {
       normalizedCoordinate.latitude,
       normalizedCoordinate.longitude
     )
+
     return {
       ...item,
       latitude,
@@ -294,9 +242,7 @@ module.exports = {
       heading,
       status: item.status || 'UNKNOWN',
       distanceText: this.getVehicleDistanceText(latitude, longitude),
-      speedText: `${Number(speed || 0).toFixed(1)} m/s`,
-      speedValueText: Number(speed || 0).toFixed(1),
-      speedUnitText: 'm/s'
+      ...buildVehicleSpeedPresentation(speed)
     }
   }
 }
