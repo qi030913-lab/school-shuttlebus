@@ -1,5 +1,7 @@
-const BASE_URL = 'https://gps.hiwcq.com'
-const WS_URL = 'wss://gps.hiwcq.com/ws/vehicles'
+const { apiBaseUrl, vehicleSocketUrl } = require('../config/index')
+
+const BASE_URL = apiBaseUrl
+const WS_URL = vehicleSocketUrl
 
 function buildRequestError(res, body) {
   const payload = body && typeof body === 'object' && !Array.isArray(body) ? body : {}

@@ -5,3 +5,6 @@ backend-springboot/.idea/
 backend-springboot/target/
 # 忽略vscode配置
 .vscode/
+
+# 旧版小程序本地配置
+driver-miniapp/config.js

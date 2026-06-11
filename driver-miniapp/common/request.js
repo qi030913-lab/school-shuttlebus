@@ -1,4 +1,6 @@
-const BASE_URL = 'https://gps.hiwcq.com'
+const { apiBaseUrl } = require('../config/index')
+
+const BASE_URL = apiBaseUrl
 
 function getDriverToken() {
   const driverInfo = wx.getStorageSync('driverInfo') || {}

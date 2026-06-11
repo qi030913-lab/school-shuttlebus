@@ -1,5 +1,5 @@
 const { request } = require('../../common/request')
-const { tencentMap } = require('../../config')
+const { tencentMap } = require('../../config/index')
 const { createDashboardLocationModule } = require('../../common/location')
 const { createDashboardTestRouteModule } = require('../../common/testRoute')
 const { createDashboardRuntimeModule } = require('../../common/dashboardRuntime')

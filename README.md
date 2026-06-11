@@ -32,6 +32,10 @@
 - 前后台切换后恢复自动上报
 - 按节流频率上传定位
 
+配置文件：
+
+- `driver-miniapp/config/index.js`：司机端接口地址与腾讯地图配置
+
 ### `user-miniapp`
 
 用户端小程序
@@ -39,6 +43,10 @@
 - WebSocket 断线重连
 - 地图 Marker 聚合与动画
 - 根据位置更新时间推导车辆速度
+
+配置文件：
+
+- `user-miniapp/config/index.js`：用户端接口地址与车辆实时推送地址
 
 ## 本地启动
 
