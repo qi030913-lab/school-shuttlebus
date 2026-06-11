@@ -18,6 +18,11 @@
 - 小程序：微信小程序原生开发
 - 地图：腾讯地图
 
+## 编码约定
+
+- 仓库内文本文件统一使用 UTF-8 编码
+- 建议在 Windows PowerShell 中查看中文文件时显式使用 `Get-Content -Encoding UTF8`
+
 ## 目录说明
 
 ### `backend-springboot`
