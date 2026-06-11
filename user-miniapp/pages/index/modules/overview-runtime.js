@@ -1,4 +1,4 @@
-const { request } = require('./request')
+const { request } = require('../../../common/request')
 
 module.exports = {
   getOverviewErrorMessage(message) {
@@ -9,6 +9,7 @@ module.exports = {
     try {
       const routes = await request('/api/common/routes')
       const first = routes[0] || {}
+
       this.shouldResetMapCenter = true
       this.setData({
         routes,
@@ -17,10 +18,11 @@ module.exports = {
         routeName: first.routeName || '',
         routeServiceTime: first.serviceTime || ''
       })
+
       if (first.routeId) {
         await this.loadOverview(false, first.routeId)
       }
-    } catch (e) {
+    } catch (error) {
       wx.showToast({
         title: this.getOverviewErrorMessage('加载线路失败，请稍后重试'),
         icon: 'none'
@@ -48,10 +50,12 @@ module.exports = {
       currentRouteId: this.data.currentRouteId || '',
       refreshing: this.data.refreshing
     })
+
     const locationRefreshed = await this.refreshUserLocation(false)
     this.logLocationDebug('refresh-all-after-location', {
       locationRefreshed
     })
+
     await this.loadOverview(true)
     this.logLocationDebug('refresh-all-finished')
   },
@@ -60,6 +64,7 @@ module.exports = {
     const shouldShowLoading = typeof showLoading === 'boolean' ? showLoading : true
     const targetRouteId = routeId || this.data.currentRouteId
     const shouldToastError = shouldShowLoading || !!routeId
+
     if (!targetRouteId) {
       return
     }
@@ -74,7 +79,7 @@ module.exports = {
         return
       }
       this.applyOverview(overview)
-    } catch (e) {
+    } catch (error) {
       if (shouldToastError) {
         wx.showToast({
           title: this.getOverviewErrorMessage('获取车辆信息失败，请稍后重试'),

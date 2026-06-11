@@ -1,9 +1,5 @@
-const socketModule = require('../../common/socket')
-const locationModule = require('../../common/location')
-const pageHelpers = require('../../common/pageHelpers')
-const overviewModule = require('../../common/indexOverview')
-const vehiclePresentationModule = require('../../common/indexVehiclePresentation')
-const indexMapModule = require('../../common/indexMap')
+const socketModule = require('../../../common/socket')
+const locationRuntime = require('./location-runtime')
 
 const VEHICLE_MAP_ID = 'vehicleMap'
 const POLL_INTERVAL_MS = 15000
@@ -15,8 +11,8 @@ const DEFAULT_USER_LOCATION = Object.freeze({
 })
 const DEFAULT_USER_LOCATION_TEXT = '当前按默认位置显示你与车辆的距离'
 
-const pageDefinition = {
-  data: {
+function createIndexData() {
+  return {
     routes: [],
     routeIndex: 0,
     currentRouteId: '',
@@ -30,7 +26,11 @@ const pageDefinition = {
     polyline: [],
     refreshing: false,
     userLocationText: DEFAULT_USER_LOCATION_TEXT
-  },
+  }
+}
+
+module.exports = {
+  createIndexData,
 
   logLocationDebug() {
   },
@@ -167,50 +167,6 @@ const pageDefinition = {
     this.ensureMapContext()
   },
 
-  onUnload() {
-    this.clearVehicleMarkerAnimation()
-    this.clearVehicleMarkerDataSyncTimer()
-    if (this.pollTimer) {
-      clearInterval(this.pollTimer)
-      this.pollTimer = null
-    }
-    if (this.locationPollTimer) {
-      clearInterval(this.locationPollTimer)
-      this.locationPollTimer = null
-    }
-    this.clearSocketReconnectTimer()
-    this.socketClosedByUser = true
-    if (this.socketTask) {
-      this.socketTask.close()
-      this.socketTask = null
-    }
-    this.vehicleMarkers = []
-    this.vehicleMotionMap = {}
-  },
-
-  filterSocketVehicles(vehicles) {
-    return vehicles.filter(item => !this.data.currentRouteId || item.routeId === this.data.currentRouteId)
-  },
-
-  handleSocketVehicles(vehicles) {
-    this.applyVehicles(vehicles)
-  },
-
-  handleSocketVehicleUpdate(vehicle) {
-    if (!vehicle || !vehicle.vehicleId) {
-      return
-    }
-
-    if (this.data.currentRouteId && vehicle.routeId !== this.data.currentRouteId) {
-      return
-    }
-
-    this.applyVehicleUpdate(vehicle)
-  },
-
-  handleSocketParseError() {
-  },
-
   ensureMapContext() {
     if (this.mapContext || typeof wx.createMapContext !== 'function') {
       return this.mapContext
@@ -226,36 +182,31 @@ const pageDefinition = {
     return this.mapContext
   },
 
-  setSocketStatus(status) {
-    this.socketStatus = status || 'disconnected'
-  },
+  onUnload() {
+    this.clearVehicleMarkerAnimation()
+    this.clearVehicleMarkerDataSyncTimer()
 
-  goToVehicleDetail(e) {
-    const { vehicleId } = e.currentTarget.dataset || {}
-    if (!vehicleId) {
-      return
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer)
+      this.pollTimer = null
     }
 
-    const query = [
-      `vehicleId=${encodeURIComponent(vehicleId)}`,
-      `routeId=${encodeURIComponent(this.data.currentRouteId || '')}`,
-      `routeName=${encodeURIComponent(this.data.routeName || '')}`,
-      `serviceTime=${encodeURIComponent(this.data.routeServiceTime || '')}`
-    ].join('&')
+    if (this.locationPollTimer) {
+      clearInterval(this.locationPollTimer)
+      this.locationPollTimer = null
+    }
 
-    wx.navigateTo({
-      url: `/pages/vehicles/index?${query}`
-    })
+    if (typeof socketModule.clearSocketReconnectTimer === 'function') {
+      socketModule.clearSocketReconnectTimer.call(this)
+    }
+
+    this.socketClosedByUser = true
+    if (this.socketTask) {
+      this.socketTask.close()
+      this.socketTask = null
+    }
+
+    this.vehicleMarkers = []
+    this.vehicleMotionMap = {}
   }
 }
-
-module.exports = Object.assign(
-  {},
-  pageDefinition,
-  socketModule,
-  locationModule,
-  pageHelpers,
-  overviewModule,
-  vehiclePresentationModule,
-  indexMapModule
-)

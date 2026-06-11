@@ -1,24 +1,14 @@
+const locationApi = require('../../../common/location-api')
+
 module.exports = {
   startLocationPolling() {
     if (this.locationPollTimer) {
       return
     }
+
     this.locationPollTimer = setInterval(() => {
       this.refreshUserLocation(true)
     }, this.locationPollIntervalMs || 15000)
-  },
-
-  getPrivacySetting() {
-    if (typeof wx.getPrivacySetting !== 'function') {
-      return Promise.resolve({ supported: false })
-    }
-
-    return new Promise((resolve, reject) => {
-      wx.getPrivacySetting({
-        success: resolve,
-        fail: reject
-      })
-    })
   },
 
   async logPrivacySetting(scene) {
@@ -28,7 +18,7 @@ module.exports = {
     }
 
     try {
-      const privacyRes = await this.getPrivacySetting()
+      const privacyRes = await locationApi.getPrivacySetting()
       this.logLocationDebug(`${scene}-privacy-setting`, privacyRes)
       return privacyRes
     } catch (error) {
@@ -37,67 +27,54 @@ module.exports = {
     }
   },
 
-  getSetting() {
-    return new Promise((resolve, reject) => {
-      wx.getSetting({
-        success: res => {
-          this.logLocationDebug('wx.getSetting.success', {
-            authSetting: res.authSetting || {}
-          })
-          resolve(res)
-        },
-        fail: err => {
-          this.logLocationDebug('wx.getSetting.fail', this.toDebugError(err))
-          reject(err)
-        }
+  async getSetting() {
+    try {
+      const res = await locationApi.getSetting()
+      this.logLocationDebug('wx.getSetting.success', {
+        authSetting: res.authSetting || {}
       })
-    })
+      return res
+    } catch (error) {
+      this.logLocationDebug('wx.getSetting.fail', this.toDebugError(error))
+      throw error
+    }
   },
 
-  authorizeLocation() {
-    return new Promise((resolve, reject) => {
-      wx.authorize({
+  async authorizeLocation() {
+    try {
+      const res = await locationApi.authorizeLocation()
+      this.logLocationDebug('wx.authorize.success', {
         scope: 'scope.userLocation',
-        success: res => {
-          this.logLocationDebug('wx.authorize.success', {
-            scope: 'scope.userLocation',
-            res
-          })
-          resolve(res)
-        },
-        fail: err => {
-          this.logLocationDebug('wx.authorize.fail', this.toDebugError(err))
-          reject(err)
-        }
+        res
       })
-    })
+      return res
+    } catch (error) {
+      this.logLocationDebug('wx.authorize.fail', this.toDebugError(error))
+      throw error
+    }
   },
 
-  getLocation() {
-    return new Promise((resolve, reject) => {
-      wx.getLocation({
-        type: 'gcj02',
-        success: res => {
-          this.logLocationDebug('wx.getLocation.success', {
-            latitude: res.latitude,
-            longitude: res.longitude,
-            accuracy: res.accuracy,
-            horizontalAccuracy: res.horizontalAccuracy,
-            verticalAccuracy: res.verticalAccuracy,
-            speed: res.speed
-          })
-          resolve(res)
-        },
-        fail: err => {
-          this.logLocationDebug('wx.getLocation.fail', this.toDebugError(err))
-          reject(err)
-        }
+  async getLocation() {
+    try {
+      const res = await locationApi.getLocation()
+      this.logLocationDebug('wx.getLocation.success', {
+        latitude: res.latitude,
+        longitude: res.longitude,
+        accuracy: res.accuracy,
+        horizontalAccuracy: res.horizontalAccuracy,
+        verticalAccuracy: res.verticalAccuracy,
+        speed: res.speed
       })
-    })
+      return res
+    } catch (error) {
+      this.logLocationDebug('wx.getLocation.fail', this.toDebugError(error))
+      throw error
+    }
   },
 
   async ensureLocationPermission(silent = true) {
     this.logLocationDebug('ensure-permission-start', { silent })
+
     try {
       const settingRes = await this.getSetting()
       const locationAuthorized = settingRes.authSetting && settingRes.authSetting['scope.userLocation']
@@ -145,6 +122,7 @@ module.exports = {
       silent,
       currentRouteId: this.data.currentRouteId || ''
     })
+
     const hasPermission = await this.ensureLocationPermission(silent)
     this.logLocationDebug('refresh-user-location-permission-result', { hasPermission })
     if (!hasPermission) {
@@ -164,6 +142,7 @@ module.exports = {
         normalizedLatitude: userLocation.latitude,
         normalizedLongitude: userLocation.longitude
       })
+
       if (userLocation.latitude === null || userLocation.longitude === null) {
         this.logLocationDebug('refresh-user-location-invalid-normalized-coordinate', {
           rawLatitude: location.latitude,
@@ -171,6 +150,7 @@ module.exports = {
         })
         throw new Error('invalid-user-location')
       }
+
       this.userLocation = userLocation
       this.setData({
         userLocationText: '已显示你的位置，并连线到在线车辆'
