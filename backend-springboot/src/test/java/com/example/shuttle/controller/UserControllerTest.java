@@ -4,6 +4,7 @@ import com.example.shuttle.model.RouteInfo;
 import com.example.shuttle.model.VehicleLocation;
 import com.example.shuttle.service.RouteService;
 import com.example.shuttle.service.VehicleLocationService;
+import com.example.shuttle.ws.VehicleWebSocketHandler;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -28,6 +29,9 @@ class UserControllerTest {
 
     @MockBean
     private RouteService routeService;
+
+    @MockBean
+    private VehicleWebSocketHandler vehicleWebSocketHandler;
 
     @Test
     void getRoutesReturnsRouteList() throws Exception {
