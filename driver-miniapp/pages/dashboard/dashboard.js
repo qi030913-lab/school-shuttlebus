@@ -1,1 +1,1 @@
-Page(require('./page-definition'))
+Page(require('./index'))
