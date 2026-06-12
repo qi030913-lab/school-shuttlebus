@@ -1,10 +1,11 @@
 package com.example.shuttle.controller;
 
 import com.example.shuttle.model.RouteInfo;
+import com.example.shuttle.model.RouteOverview;
 import com.example.shuttle.model.VehicleLocation;
 import com.example.shuttle.service.RouteService;
-import com.example.shuttle.service.VehicleLocationService;
-import com.example.shuttle.ws.VehicleWebSocketHandler;
+import com.example.shuttle.service.UserQueryService;
+import com.example.shuttle.service.WebSocketDiagnosticsService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -12,6 +13,7 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -25,13 +27,13 @@ class UserControllerTest {
     private MockMvc mockMvc;
 
     @MockBean
-    private VehicleLocationService vehicleLocationService;
-
-    @MockBean
     private RouteService routeService;
 
     @MockBean
-    private VehicleWebSocketHandler vehicleWebSocketHandler;
+    private UserQueryService userQueryService;
+
+    @MockBean
+    private WebSocketDiagnosticsService webSocketDiagnosticsService;
 
     @Test
     void getRoutesReturnsRouteList() throws Exception {
@@ -56,7 +58,7 @@ class UserControllerTest {
         location.setRouteId("R1");
         location.setStatus("RUNNING");
 
-        when(vehicleLocationService.getByRouteId("R1")).thenReturn(List.of(location));
+        when(userQueryService.getVehicles("R1")).thenReturn(List.of(location));
 
         mockMvc.perform(get("/api/user/vehicles").param("routeId", "R1"))
                 .andExpect(status().isOk())
@@ -74,7 +76,7 @@ class UserControllerTest {
         location.setRouteName("route-one");
         location.setStatus("RUNNING");
 
-        when(vehicleLocationService.getByVehicleId("BUS-01")).thenReturn(location);
+        when(userQueryService.requireVehicle("BUS-01")).thenReturn(location);
 
         mockMvc.perform(get("/api/user/vehicles/BUS-01"))
                 .andExpect(status().isOk())
@@ -85,7 +87,7 @@ class UserControllerTest {
 
     @Test
     void getVehicleReturnsNotFoundResponseWhenVehicleDoesNotExist() throws Exception {
-        when(vehicleLocationService.getByVehicleId("BUS-99")).thenReturn(null);
+        when(userQueryService.requireVehicle("BUS-99")).thenThrow(new IllegalArgumentException("Vehicle not found"));
 
         mockMvc.perform(get("/api/user/vehicles/BUS-99"))
                 .andExpect(status().isNotFound())
@@ -104,8 +106,11 @@ class UserControllerTest {
         location.setVehicleId("BUS-01");
         location.setStatus("RUNNING");
 
-        when(routeService.getRoute("R1")).thenReturn(route);
-        when(vehicleLocationService.getByRouteId("R1")).thenReturn(List.of(location));
+        RouteOverview overview = new RouteOverview();
+        overview.setRoute(route);
+        overview.setVehicles(List.of(location));
+
+        when(userQueryService.getOverview("R1")).thenReturn(overview);
 
         mockMvc.perform(get("/api/user/overview").param("routeId", "R1"))
                 .andExpect(status().isOk())
@@ -113,5 +118,19 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.data.route.routeId").value("R1"))
                 .andExpect(jsonPath("$.data.route.routeName").value("route-one"))
                 .andExpect(jsonPath("$.data.vehicles[0].vehicleId").value("BUS-01"));
+    }
+
+    @Test
+    void getWebSocketDiagnosticsReturnsSnapshot() throws Exception {
+        when(webSocketDiagnosticsService.snapshotStats()).thenReturn(Map.of(
+                "activeSessions", 2,
+                "broadcastAttempts", 10
+        ));
+
+        mockMvc.perform(get("/api/diagnostics/websocket"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.activeSessions").value(2))
+                .andExpect(jsonPath("$.data.broadcastAttempts").value(10));
     }
 }
