@@ -2,27 +2,25 @@ package com.example.shuttle.service;
 
 import com.example.shuttle.config.WechatMiniAppProperties;
 import com.example.shuttle.model.DriverSession;
+import com.example.shuttle.repository.DriverSessionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -30,7 +28,7 @@ import static org.mockito.Mockito.when;
 class DriverSessionServiceTest {
 
     @Mock
-    private JdbcTemplate jdbcTemplate;
+    private DriverSessionRepository driverSessionRepository;
 
     private DriverSessionService service;
 
@@ -38,7 +36,7 @@ class DriverSessionServiceTest {
     void setUp() {
         WechatMiniAppProperties properties = new WechatMiniAppProperties();
         properties.setSessionExpireDays(7);
-        service = new DriverSessionService(jdbcTemplate, properties);
+        service = new DriverSessionService(driverSessionRepository, properties);
     }
 
     @Test
@@ -47,18 +45,13 @@ class DriverSessionServiceTest {
         String vehicleId = "BUS-01";
         AtomicReference<String> issuedToken = new AtomicReference<>();
 
-        when(jdbcTemplate.update(
-                contains("UPDATE driver_login_session"),
-                anyString(),
-                eq(vehicleId),
-                any(LocalDateTime.class),
-                eq(openId)
-        )).thenAnswer(invocation -> {
-            issuedToken.set(invocation.getArgument(1, String.class));
-            return 1;
-        });
-        when(jdbcTemplate.query(anyString(), rowMapper(), eq(openId))).thenAnswer(invocation ->
-                List.of(session(issuedToken.get(), openId, vehicleId))
+        when(driverSessionRepository.updateSessionByOpenId(any(), eq(openId), eq(vehicleId), any(LocalDateTime.class)))
+                .thenAnswer(invocation -> {
+                    issuedToken.set(invocation.getArgument(0, String.class));
+                    return 1;
+                });
+        when(driverSessionRepository.findByOpenId(openId)).thenAnswer(invocation ->
+                session(issuedToken.get(), openId, vehicleId)
         );
 
         DriverSession result = service.createOrRefresh(openId, vehicleId);
@@ -73,38 +66,21 @@ class DriverSessionServiceTest {
         String vehicleId = "BUS-02";
         AtomicReference<String> issuedToken = new AtomicReference<>();
 
-        when(jdbcTemplate.update(
-                contains("UPDATE driver_login_session"),
-                anyString(),
-                eq(vehicleId),
-                any(LocalDateTime.class),
-                eq(openId)
-        )).thenReturn(0);
-        when(jdbcTemplate.update(
-                contains("INSERT INTO driver_login_session"),
-                anyString(),
-                eq(openId),
-                eq(vehicleId),
-                any(LocalDateTime.class)
-        )).thenAnswer(invocation -> {
-            issuedToken.set(invocation.getArgument(1, String.class));
-            return 1;
-        });
-        when(jdbcTemplate.query(anyString(), rowMapper(), eq(openId))).thenAnswer(invocation ->
-                List.of(session(issuedToken.get(), openId, vehicleId))
+        when(driverSessionRepository.updateSessionByOpenId(any(), eq(openId), eq(vehicleId), any(LocalDateTime.class)))
+                .thenReturn(0);
+        when(driverSessionRepository.findByOpenId(openId)).thenAnswer(invocation ->
+                session(issuedToken.get(), openId, vehicleId)
         );
+        org.mockito.Mockito.doAnswer(invocation -> {
+            issuedToken.set(invocation.getArgument(0, String.class));
+            return null;
+        }).when(driverSessionRepository).insertSession(any(), eq(openId), eq(vehicleId), any(LocalDateTime.class));
 
         DriverSession result = service.createOrRefresh(openId, vehicleId);
 
         assertFreshToken(result.getLoginToken());
         assertEquals(issuedToken.get(), result.getLoginToken());
-        verify(jdbcTemplate).update(
-                contains("INSERT INTO driver_login_session"),
-                anyString(),
-                eq(openId),
-                eq(vehicleId),
-                any(LocalDateTime.class)
-        );
+        verify(driverSessionRepository).insertSession(any(), eq(openId), eq(vehicleId), any(LocalDateTime.class));
     }
 
     @Test
@@ -114,25 +90,16 @@ class DriverSessionServiceTest {
         AtomicReference<String> latestToken = new AtomicReference<>();
         AtomicInteger updateCalls = new AtomicInteger();
 
-        when(jdbcTemplate.update(
-                contains("UPDATE driver_login_session"),
-                anyString(),
-                eq(vehicleId),
-                any(LocalDateTime.class),
-                eq(openId)
-        )).thenAnswer(invocation -> {
-            latestToken.set(invocation.getArgument(1, String.class));
-            return updateCalls.getAndIncrement() == 0 ? 0 : 1;
-        });
-        when(jdbcTemplate.update(
-                contains("INSERT INTO driver_login_session"),
-                anyString(),
-                eq(openId),
-                eq(vehicleId),
-                any(LocalDateTime.class)
-        )).thenThrow(new DuplicateKeyException("duplicate"));
-        when(jdbcTemplate.query(anyString(), rowMapper(), eq(openId))).thenAnswer(invocation ->
-                List.of(session(latestToken.get(), openId, vehicleId))
+        when(driverSessionRepository.updateSessionByOpenId(any(), eq(openId), eq(vehicleId), any(LocalDateTime.class)))
+                .thenAnswer(invocation -> {
+                    latestToken.set(invocation.getArgument(0, String.class));
+                    return updateCalls.getAndIncrement() == 0 ? 0 : 1;
+                });
+        doThrow(new DuplicateKeyException("duplicate"))
+                .when(driverSessionRepository)
+                .insertSession(any(), eq(openId), eq(vehicleId), any(LocalDateTime.class));
+        when(driverSessionRepository.findByOpenId(openId)).thenAnswer(invocation ->
+                session(latestToken.get(), openId, vehicleId)
         );
 
         DriverSession result = service.createOrRefresh(openId, vehicleId);
@@ -142,9 +109,14 @@ class DriverSessionServiceTest {
         assertEquals(latestToken.get(), result.getLoginToken());
     }
 
-    @SuppressWarnings("unchecked")
-    private RowMapper<DriverSession> rowMapper() {
-        return (RowMapper<DriverSession>) org.mockito.ArgumentMatchers.any(RowMapper.class);
+    @Test
+    void requireValidTokenThrowsWhenSessionMissing() {
+        when(driverSessionRepository.findValidByToken("token-missing")).thenReturn(null);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> service.requireValidToken("token-missing"));
+
+        assertEquals("登录态无效或已过期，请重新登录", ex.getMessage());
     }
 
     private DriverSession session(String token, String openId, String vehicleId) {
