@@ -1,62 +1,39 @@
 package com.example.shuttle.service;
 
 import com.example.shuttle.model.RouteInfo;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.example.shuttle.repository.RouteRepository;
 import org.springframework.stereotype.Service;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.List;
 
 @Service
 public class RouteService {
-    private final JdbcTemplate jdbcTemplate;
+    private static final String ROUTE_REQUIRED_MESSAGE = "\u7ebf\u8def\u4e0d\u80fd\u4e3a\u7a7a";
+    private static final String ROUTE_NOT_FOUND_PREFIX = "\u7ebf\u8def\u4e0d\u5b58\u5728: ";
 
-    public RouteService(JdbcTemplate jdbcTemplate) {
-        this.jdbcTemplate = jdbcTemplate;
+    private final RouteRepository routeRepository;
+
+    public RouteService(RouteRepository routeRepository) {
+        this.routeRepository = routeRepository;
     }
 
     public List<RouteInfo> getRoutes() {
-        String sql = """
-                SELECT route_id, route_name, service_time
-                FROM route_info
-                ORDER BY route_id
-                """;
-        return jdbcTemplate.query(sql, this::mapRoute);
+        return routeRepository.findAll();
     }
 
     public RouteInfo getRoute(String routeId) {
-        String sql = """
-                SELECT route_id, route_name, service_time
-                FROM route_info
-                WHERE route_id = ?
-                LIMIT 1
-                """;
-        List<RouteInfo> list = jdbcTemplate.query(sql, this::mapRoute, routeId);
-        if (list.isEmpty()) {
-            return null;
-        }
-        return list.get(0);
+        return routeRepository.findByRouteId(routeId);
     }
 
     public RouteInfo requireRoute(String routeId) {
         if (routeId == null || routeId.isBlank()) {
-            throw new IllegalArgumentException("线路不能为空");
+            throw new IllegalArgumentException(ROUTE_REQUIRED_MESSAGE);
         }
 
         RouteInfo route = getRoute(routeId);
         if (route == null) {
-            throw new IllegalArgumentException("线路不存在: " + routeId);
+            throw new IllegalArgumentException(ROUTE_NOT_FOUND_PREFIX + routeId);
         }
         return route;
     }
-
-    private RouteInfo mapRoute(ResultSet rs, int rowNum) throws SQLException {
-        RouteInfo route = new RouteInfo();
-        route.setRouteId(rs.getString("route_id"));
-        route.setRouteName(rs.getString("route_name"));
-        route.setServiceTime(rs.getString("service_time"));
-        return route;
-    }
-
 }
