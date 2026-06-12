@@ -12,7 +12,6 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -21,7 +20,7 @@ public class VehicleWebSocketHandler extends TextWebSocketHandler {
     private static final int SEND_TIME_LIMIT_MS = 5000;
     private static final int SEND_BUFFER_SIZE_BYTES = 512 * 1024;
 
-    private final Set<WebSocketSession> sessions = ConcurrentHashMap.newKeySet();
+    private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
     private final AtomicLong totalConnections = new AtomicLong();
     private final AtomicLong totalClosed = new AtomicLong();
     private final AtomicLong transportErrors = new AtomicLong();
@@ -42,12 +41,12 @@ public class VehicleWebSocketHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         totalConnections.incrementAndGet();
-        sessions.add(decorateSession(session));
+        sessions.put(session.getId(), decorateSession(session));
     }
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        sessions.remove(session);
+        unregisterSession(session);
         totalClosed.incrementAndGet();
         incrementClosedStatus(status);
     }
@@ -72,10 +71,10 @@ public class VehicleWebSocketHandler extends TextWebSocketHandler {
         broadcastAttempts.incrementAndGet();
         WebSocketMessage<String> message = new TextMessage(json);
 
-        for (WebSocketSession session : sessions) {
+        for (WebSocketSession session : sessions.values()) {
             if (!session.isOpen()) {
                 skippedClosedSessions.incrementAndGet();
-                sessions.remove(session);
+                unregisterSession(session);
                 continue;
             }
 
@@ -131,13 +130,21 @@ public class VehicleWebSocketHandler extends TextWebSocketHandler {
             return;
         }
 
-        sessions.remove(session);
-        if (session.isOpen()) {
+        WebSocketSession trackedSession = unregisterSession(session);
+        WebSocketSession sessionToClose = trackedSession == null ? session : trackedSession;
+        if (sessionToClose.isOpen()) {
             try {
-                session.close(closeStatus);
+                sessionToClose.close(closeStatus);
             } catch (IOException ignored) {
             }
         }
+    }
+
+    private WebSocketSession unregisterSession(WebSocketSession session) {
+        if (session == null) {
+            return null;
+        }
+        return sessions.remove(session.getId());
     }
 
     private void incrementClosedStatus(CloseStatus status) {
