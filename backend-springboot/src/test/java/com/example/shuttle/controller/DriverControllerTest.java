@@ -7,10 +7,11 @@ import com.example.shuttle.model.DriverSession;
 import com.example.shuttle.model.VehicleLocation;
 import com.example.shuttle.model.WxCode2SessionResult;
 import com.example.shuttle.service.DriverAccountService;
-import com.example.shuttle.service.DriverSessionService;
+import com.example.shuttle.service.DriverIdentityService;
+import com.example.shuttle.service.DriverRequestValidator;
 import com.example.shuttle.service.VehicleLocationService;
+import com.example.shuttle.service.VehicleUpdatePushService;
 import com.example.shuttle.service.WechatAuthService;
-import com.example.shuttle.ws.VehicleWebSocketHandler;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -18,11 +19,9 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
-import java.util.List;
-
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -40,19 +39,26 @@ class DriverControllerTest {
     private VehicleLocationService vehicleLocationService;
 
     @MockBean
-    private VehicleWebSocketHandler vehicleWebSocketHandler;
+    private VehicleUpdatePushService vehicleUpdatePushService;
 
     @MockBean
     private DriverAccountService driverAccountService;
 
     @MockBean
-    private DriverSessionService driverSessionService;
+    private DriverIdentityService driverIdentityService;
+
+    @MockBean
+    private DriverRequestValidator driverRequestValidator;
 
     @MockBean
     private WechatAuthService wechatAuthService;
 
     @Test
     void wxLoginReturnsBadRequestWhenRequiredFieldsAreMissing() throws Exception {
+        doThrow(new IllegalArgumentException("code、司机姓名、车辆编号、线路不能为空"))
+                .when(driverRequestValidator)
+                .validateWxLoginRequest(any());
+
         mockMvc.perform(post("/api/driver/wx-login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -64,7 +70,8 @@ class DriverControllerTest {
                                 }
                                 """))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.success").value(false));
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("code、司机姓名、车辆编号、线路不能为空"));
 
         verify(wechatAuthService, never()).codeToSession(anyString());
         verify(driverAccountService, never()).bindOrRegisterByOpenId(anyString(), anyString(), anyString(), anyString());
@@ -82,7 +89,7 @@ class DriverControllerTest {
         when(wechatAuthService.codeToSession("wx-code")).thenReturn(sessionInfo);
         when(driverAccountService.bindOrRegisterByOpenId("openid-1", "driver-a", "BUS-01", "R1"))
                 .thenReturn(account);
-        when(driverSessionService.createOrRefresh("openid-1", "BUS-01")).thenReturn(session);
+        when(driverIdentityService.createOrRefreshSession(account)).thenReturn(session);
 
         mockMvc.perform(post("/api/driver/wx-login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -96,6 +103,7 @@ class DriverControllerTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.message").value("登录成功"))
                 .andExpect(jsonPath("$.data.loginToken").value("token-1234567890abcdef1234567890ab"))
                 .andExpect(jsonPath("$.data.driver.openId").value("openid-1"))
                 .andExpect(jsonPath("$.data.driver.vehicleId").value("BUS-01"))
@@ -128,12 +136,10 @@ class DriverControllerTest {
 
     @Test
     void startTripReturnsUpdatedVehicleAndBroadcastsSnapshot() throws Exception {
-        DriverSession session = driverSession("token-start", "openid-1", "BUS-01");
         DriverAccount account = driverAccount("openid-1", "driver-a", "BUS-01", "R1");
         VehicleLocation location = vehicleLocation("BUS-01", "driver-a", "R1", 36.123456, 117.123456, 0.0, "RUNNING");
 
-        when(driverSessionService.requireValidToken("token-start")).thenReturn(session);
-        when(driverAccountService.findByOpenId("openid-1")).thenReturn(account);
+        when(driverIdentityService.requireDriverAccount(any())).thenReturn(account);
         when(vehicleLocationService.startTrip("BUS-01", "driver-a", "R1")).thenReturn(location);
 
         mockMvc.perform(post("/api/driver/start")
@@ -142,21 +148,20 @@ class DriverControllerTest {
                         .content("{}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.message").value("已发车"))
                 .andExpect(jsonPath("$.data.vehicleId").value("BUS-01"))
                 .andExpect(jsonPath("$.data.status").value("RUNNING"));
 
         verify(vehicleLocationService).startTrip("BUS-01", "driver-a", "R1");
-        verify(vehicleWebSocketHandler).broadcast(contains("vehicle_update"));
+        verify(vehicleUpdatePushService).pushVehicleUpdate(location);
     }
 
     @Test
     void stopTripReturnsUpdatedVehicleAndBroadcastsSnapshot() throws Exception {
-        DriverSession session = driverSession("token-stop", "openid-1", "BUS-01");
         DriverAccount account = driverAccount("openid-1", "driver-a", "BUS-01", "R1");
         VehicleLocation location = vehicleLocation("BUS-01", "driver-a", "R1", 36.123456, 117.123456, 0.0, "STOPPED");
 
-        when(driverSessionService.requireValidToken("token-stop")).thenReturn(session);
-        when(driverAccountService.findByOpenId("openid-1")).thenReturn(account);
+        when(driverIdentityService.requireDriverAccount(any())).thenReturn(account);
         when(vehicleLocationService.stopTrip("BUS-01")).thenReturn(location);
 
         mockMvc.perform(post("/api/driver/stop")
@@ -165,21 +170,20 @@ class DriverControllerTest {
                         .content("{}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.message").value("已收车"))
                 .andExpect(jsonPath("$.data.vehicleId").value("BUS-01"))
                 .andExpect(jsonPath("$.data.status").value("STOPPED"));
 
         verify(vehicleLocationService).stopTrip("BUS-01");
-        verify(vehicleWebSocketHandler).broadcast(contains("vehicle_update"));
+        verify(vehicleUpdatePushService).pushVehicleUpdate(location);
     }
 
     @Test
     void uploadLocationReturnsUpdatedVehicleAndBroadcastsSnapshot() throws Exception {
-        DriverSession session = driverSession("token-upload", "openid-1", "BUS-01");
         DriverAccount account = driverAccount("openid-1", "driver-a", "BUS-01", "R1");
         VehicleLocation location = vehicleLocation("BUS-01", "driver-a", "R1", 36.123456, 117.123456, 8.5, "RUNNING");
 
-        when(driverSessionService.requireValidToken("token-upload")).thenReturn(session);
-        when(driverAccountService.findByOpenId("openid-1")).thenReturn(account);
+        when(driverIdentityService.requireDriverAccount(any())).thenReturn(account);
         when(vehicleLocationService.updateLocation("BUS-01", "driver-a", "R1", 36.123456, 117.123456, 8.5))
                 .thenReturn(location);
 
@@ -195,15 +199,20 @@ class DriverControllerTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.message").value("位置已更新"))
                 .andExpect(jsonPath("$.data.vehicleId").value("BUS-01"))
                 .andExpect(jsonPath("$.data.status").value("RUNNING"));
 
         verify(vehicleLocationService).updateLocation("BUS-01", "driver-a", "R1", 36.123456, 117.123456, 8.5);
-        verify(vehicleWebSocketHandler).broadcast(contains("vehicle_update"));
+        verify(vehicleUpdatePushService).pushVehicleUpdate(location);
     }
 
     @Test
     void uploadLocationReturnsBadRequestWhenLatitudeIsInvalid() throws Exception {
+        doThrow(new IllegalArgumentException("纬度必须在 -90 到 90 之间"))
+                .when(driverRequestValidator)
+                .validateLocationUploadRequest(any());
+
         mockMvc.perform(post("/api/driver/location")
                         .header("X-Driver-Token", "token-upload")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -218,13 +227,17 @@ class DriverControllerTest {
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.message").value("纬度必须在 -90 到 90 之间"));
 
-        verify(driverSessionService, never()).requireValidToken("token-upload");
+        verify(driverIdentityService, never()).requireDriverAccount(any());
         verify(vehicleLocationService, never()).updateLocation(anyString(), anyString(), anyString(), any(), any(), any());
-        verify(vehicleWebSocketHandler, never()).broadcast(anyString());
+        verify(vehicleUpdatePushService, never()).pushVehicleUpdate(any());
     }
 
     @Test
     void uploadLocationReturnsBadRequestWhenSpeedIsNegative() throws Exception {
+        doThrow(new IllegalArgumentException("速度不能为负数"))
+                .when(driverRequestValidator)
+                .validateLocationUploadRequest(any());
+
         mockMvc.perform(post("/api/driver/location")
                         .header("X-Driver-Token", "token-upload")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -239,14 +252,14 @@ class DriverControllerTest {
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.message").value("速度不能为负数"));
 
-        verify(driverSessionService, never()).requireValidToken("token-upload");
+        verify(driverIdentityService, never()).requireDriverAccount(any());
         verify(vehicleLocationService, never()).updateLocation(anyString(), anyString(), anyString(), any(), any(), any());
-        verify(vehicleWebSocketHandler, never()).broadcast(anyString());
+        verify(vehicleUpdatePushService, never()).pushVehicleUpdate(any());
     }
 
     @Test
     void uploadLocationReturnsUnauthorizedWhenDriverTokenIsMissingOrInvalid() throws Exception {
-        when(driverSessionService.requireValidToken(null))
+        when(driverIdentityService.requireDriverAccount(any()))
                 .thenThrow(new IllegalStateException("Login token is invalid or expired"));
 
         mockMvc.perform(post("/api/driver/location")
@@ -263,16 +276,14 @@ class DriverControllerTest {
                 .andExpect(jsonPath("$.message").value("Login token is invalid or expired"));
 
         verify(vehicleLocationService, never()).updateLocation(anyString(), anyString(), anyString(), any(), any(), any());
-        verify(vehicleWebSocketHandler, never()).broadcast(anyString());
+        verify(vehicleUpdatePushService, never()).pushVehicleUpdate(any());
     }
 
     @Test
     void uploadLocationReturnsConflictWhenTripHasNotStarted() throws Exception {
-        DriverSession session = driverSession("token-conflict", "openid-2", "BUS-02");
         DriverAccount account = driverAccount("openid-2", "driver-b", "BUS-02", "R2");
 
-        when(driverSessionService.requireValidToken("token-conflict")).thenReturn(session);
-        when(driverAccountService.findByOpenId("openid-2")).thenReturn(account);
+        when(driverIdentityService.requireDriverAccount(any())).thenReturn(account);
         when(vehicleLocationService.updateLocation("BUS-02", "driver-b", "R2", 36.223456, 117.223456, 0.0))
                 .thenThrow(new TripStateException("Trip has not started"));
 
@@ -290,7 +301,7 @@ class DriverControllerTest {
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.message").value("Trip has not started"));
 
-        verify(vehicleWebSocketHandler, never()).broadcast(anyString());
+        verify(vehicleUpdatePushService, never()).pushVehicleUpdate(any());
     }
 
     private DriverAccount driverAccount(String openId, String driverName, String vehicleId, String routeId) {
