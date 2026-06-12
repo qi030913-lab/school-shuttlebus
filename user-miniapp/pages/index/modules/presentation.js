@@ -1,4 +1,5 @@
 const {
+  calculateDistanceMeters,
   resolveVehicleCurrentSpeed,
   buildVehicleMotionSnapshot
 } = require('../../../common/vehicleState')
@@ -179,7 +180,7 @@ module.exports = {
         : 0
     }
 
-    const movedDistanceMeters = this.calculateDistanceMeters(
+    const movedDistanceMeters = calculateDistanceMeters(
       previousMotion.latitude,
       previousMotion.longitude,
       latitude,
@@ -199,10 +200,6 @@ module.exports = {
       - Math.sin(startLatitude) * Math.cos(endLatitude) * Math.cos(deltaLongitude)
     const bearing = Math.atan2(y, x) * 180 / Math.PI
     return (bearing + 360) % 360
-  },
-
-  calculateDistanceMeters(lat1, lng1, lat2, lng2) {
-    return require('../../../common/vehicleState').calculateDistanceMeters(lat1, lng1, lat2, lng2)
   },
 
   decorateVehicle(item, receivedAt = Date.now()) {

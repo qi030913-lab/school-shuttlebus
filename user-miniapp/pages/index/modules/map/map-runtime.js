@@ -1,6 +1,26 @@
+const VEHICLE_MAP_ID = 'vehicleMap'
 const VEHICLE_MARKER_SYNC_BUFFER_MS = 80
 
 module.exports = {
+  onReady() {
+    this.ensureMapContext()
+  },
+
+  ensureMapContext() {
+    if (this.mapContext || typeof wx.createMapContext !== 'function') {
+      return this.mapContext
+    }
+
+    try {
+      this.mapContext = wx.createMapContext(VEHICLE_MAP_ID, this)
+    } catch (error) {
+      this.logLocationDebug('wx.createMapContext.fail', this.toDebugError(error))
+      this.mapContext = null
+    }
+
+    return this.mapContext
+  },
+
   mergeVehicleAndUserMarkers(vehicleMarkers, userMarker = this.buildUserMarker()) {
     const nextVehicleMarkers = Array.isArray(vehicleMarkers)
       ? vehicleMarkers.filter(Boolean)

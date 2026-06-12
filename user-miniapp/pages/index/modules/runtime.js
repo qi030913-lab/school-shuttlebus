@@ -1,6 +1,3 @@
-const socketModule = require('../../../common/socket')
-
-const VEHICLE_MAP_ID = 'vehicleMap'
 const POLL_INTERVAL_MS = 15000
 const SOCKET_RETRY_BASE_MS = 2000
 const SOCKET_RETRY_MAX_MS = 15000
@@ -162,25 +159,6 @@ module.exports = {
     this.startLocationPolling()
   },
 
-  onReady() {
-    this.ensureMapContext()
-  },
-
-  ensureMapContext() {
-    if (this.mapContext || typeof wx.createMapContext !== 'function') {
-      return this.mapContext
-    }
-
-    try {
-      this.mapContext = wx.createMapContext(VEHICLE_MAP_ID, this)
-    } catch (error) {
-      this.logLocationDebug('wx.createMapContext.fail', this.toDebugError(error))
-      this.mapContext = null
-    }
-
-    return this.mapContext
-  },
-
   onUnload() {
     this.clearVehicleMarkerAnimation()
     this.clearVehicleMarkerDataSyncTimer()
@@ -195,9 +173,7 @@ module.exports = {
       this.locationPollTimer = null
     }
 
-    if (typeof socketModule.clearSocketReconnectTimer === 'function') {
-      socketModule.clearSocketReconnectTimer.call(this)
-    }
+    this.clearSocketReconnectTimer()
 
     this.socketClosedByUser = true
     if (this.socketTask) {
