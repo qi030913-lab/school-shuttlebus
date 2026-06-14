@@ -124,13 +124,17 @@ class UserControllerTest {
     void getWebSocketDiagnosticsReturnsSnapshot() throws Exception {
         when(webSocketDiagnosticsService.snapshotStats()).thenReturn(Map.of(
                 "activeSessions", 2,
-                "broadcastAttempts", 10
+                "broadcastAttempts", 10,
+                "handshakeAcceptedCount", 8,
+                "tomcat", Map.of("connectorCount", 1)
         ));
 
         mockMvc.perform(get("/api/diagnostics/websocket"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.activeSessions").value(2))
-                .andExpect(jsonPath("$.data.broadcastAttempts").value(10));
+                .andExpect(jsonPath("$.data.broadcastAttempts").value(10))
+                .andExpect(jsonPath("$.data.handshakeAcceptedCount").value(8))
+                .andExpect(jsonPath("$.data.tomcat.connectorCount").value(1));
     }
 }

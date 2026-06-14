@@ -21,7 +21,7 @@ class VehicleWebSocketHandlerTest {
 
     @Test
     void afterConnectionClosedRemovesDecoratedSessionBySessionId() throws Exception {
-        VehicleWebSocketHandler handler = new VehicleWebSocketHandler();
+        VehicleWebSocketHandler handler = new VehicleWebSocketHandler(new WebSocketHandshakeDiagnostics());
         StubWebSocketSession rawSession = new StubWebSocketSession("session-1");
 
         handler.afterConnectionEstablished(rawSession);
@@ -36,7 +36,7 @@ class VehicleWebSocketHandlerTest {
 
     @Test
     void broadcastRemovesClosedSessionAndSkipsDelivery() throws Exception {
-        VehicleWebSocketHandler handler = new VehicleWebSocketHandler();
+        VehicleWebSocketHandler handler = new VehicleWebSocketHandler(new WebSocketHandshakeDiagnostics());
         StubWebSocketSession rawSession = new StubWebSocketSession("session-2");
 
         handler.afterConnectionEstablished(rawSession);
@@ -52,7 +52,7 @@ class VehicleWebSocketHandlerTest {
 
     @Test
     void transportErrorClosesTrackedDecoratedSession() throws Exception {
-        VehicleWebSocketHandler handler = new VehicleWebSocketHandler();
+        VehicleWebSocketHandler handler = new VehicleWebSocketHandler(new WebSocketHandshakeDiagnostics());
         StubWebSocketSession rawSession = new StubWebSocketSession("session-3");
 
         handler.afterConnectionEstablished(rawSession);

@@ -20,6 +20,7 @@ public class VehicleWebSocketHandler extends TextWebSocketHandler {
     private static final int SEND_TIME_LIMIT_MS = 5000;
     private static final int SEND_BUFFER_SIZE_BYTES = 512 * 1024;
 
+    private final WebSocketHandshakeDiagnostics webSocketHandshakeDiagnostics;
     private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
     private final AtomicLong totalConnections = new AtomicLong();
     private final AtomicLong totalClosed = new AtomicLong();
@@ -38,9 +39,14 @@ public class VehicleWebSocketHandler extends TextWebSocketHandler {
     private final AtomicLong closedNormal = new AtomicLong();
     private final AtomicLong closedOther = new AtomicLong();
 
+    public VehicleWebSocketHandler(WebSocketHandshakeDiagnostics webSocketHandshakeDiagnostics) {
+        this.webSocketHandshakeDiagnostics = webSocketHandshakeDiagnostics;
+    }
+
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         totalConnections.incrementAndGet();
+        webSocketHandshakeDiagnostics.recordConnectionAccepted();
         sessions.put(session.getId(), decorateSession(session));
     }
 

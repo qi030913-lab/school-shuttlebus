@@ -1,6 +1,7 @@
 package com.example.shuttle.service;
 
 import com.example.shuttle.ws.VehicleWebSocketHandler;
+import com.example.shuttle.ws.WebSocketHandshakeDiagnostics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,20 +17,32 @@ import static org.mockito.Mockito.when;
 class WebSocketDiagnosticsServiceTest {
     @Mock
     private VehicleWebSocketHandler vehicleWebSocketHandler;
+    @Mock
+    private WebSocketHandshakeDiagnostics webSocketHandshakeDiagnostics;
+    @Mock
+    private TomcatDiagnosticsService tomcatDiagnosticsService;
 
     private WebSocketDiagnosticsService webSocketDiagnosticsService;
 
     @BeforeEach
     void setUp() {
-        webSocketDiagnosticsService = new WebSocketDiagnosticsService(vehicleWebSocketHandler);
+        webSocketDiagnosticsService = new WebSocketDiagnosticsService(
+                vehicleWebSocketHandler,
+                webSocketHandshakeDiagnostics,
+                tomcatDiagnosticsService
+        );
     }
 
     @Test
     void snapshotStatsDelegatesToHandler() {
         when(vehicleWebSocketHandler.snapshotStats()).thenReturn(Map.of("activeSessions", 3L));
+        when(webSocketHandshakeDiagnostics.snapshotStats()).thenReturn(Map.of("handshakeAcceptedCount", 2L));
+        when(tomcatDiagnosticsService.snapshotStats()).thenReturn(Map.of("connectorCount", 1));
 
         Map<String, Object> stats = webSocketDiagnosticsService.snapshotStats();
 
         assertEquals(3L, stats.get("activeSessions"));
+        assertEquals(2L, stats.get("handshakeAcceptedCount"));
+        assertEquals(Map.of("connectorCount", 1), stats.get("tomcat"));
     }
 }
