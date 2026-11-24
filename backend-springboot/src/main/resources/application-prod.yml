@@ -1,0 +1,16 @@
+wechat:
+  miniapp:
+    app-id: ${WECHAT_MINIAPP_APP_ID}
+    secret: ${WECHAT_MINIAPP_SECRET}
+    mock-login-enabled: false
+
+shuttle:
+  security:
+    debug-endpoints-enabled: false
+    legacy-driver-login-enabled: false
+    debug-access-token: ${SHUTTLE_DEBUG_ACCESS_TOKEN:}
+    phone-hmac-secret: ${SHUTTLE_PHONE_HMAC_SECRET}
+    api-allowed-origin-patterns:
+      - https://servicewechat.com
+    websocket-allowed-origin-patterns:
+      - https://servicewechat.com

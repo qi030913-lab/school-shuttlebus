@@ -1,5 +1,6 @@
 package com.example.shuttle.controller;
 
+import com.example.shuttle.config.ShuttleSecurityProperties;
 import com.example.shuttle.model.ApiResponse;
 import com.example.shuttle.model.RouteInfo;
 import com.example.shuttle.model.RouteOverview;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
@@ -25,13 +27,16 @@ public class UserController {
     private final RouteService routeService;
     private final UserQueryService userQueryService;
     private final WebSocketDiagnosticsService webSocketDiagnosticsService;
+    private final ShuttleSecurityProperties shuttleSecurityProperties;
 
     public UserController(RouteService routeService,
                           UserQueryService userQueryService,
-                          WebSocketDiagnosticsService webSocketDiagnosticsService) {
+                          WebSocketDiagnosticsService webSocketDiagnosticsService,
+                          ShuttleSecurityProperties shuttleSecurityProperties) {
         this.routeService = routeService;
         this.userQueryService = userQueryService;
         this.webSocketDiagnosticsService = webSocketDiagnosticsService;
+        this.shuttleSecurityProperties = shuttleSecurityProperties;
     }
 
     @GetMapping("/common/routes")
@@ -55,7 +60,9 @@ public class UserController {
     }
 
     @GetMapping("/diagnostics/websocket")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> getWebSocketDiagnostics() {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getWebSocketDiagnostics(
+            @RequestParam(required = false) String debugToken) {
+        ensureDebugAccess(debugToken);
         return ResponseEntity.ok(ApiResponse.ok(webSocketDiagnosticsService.snapshotStats()));
     }
 
@@ -67,5 +74,16 @@ public class UserController {
         }
         return ResponseEntity.badRequest()
                 .body(new ApiResponse<>(false, ex.getMessage(), null));
+    }
+
+    private void ensureDebugAccess(String debugToken) {
+        if (!shuttleSecurityProperties.isDebugEndpointsEnabled()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+
+        String expectedToken = shuttleSecurityProperties.getDebugAccessToken();
+        if (expectedToken != null && !expectedToken.isBlank() && !expectedToken.equals(debugToken)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
     }
 }

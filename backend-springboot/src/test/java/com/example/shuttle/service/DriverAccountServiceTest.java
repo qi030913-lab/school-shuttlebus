@@ -1,5 +1,6 @@
 package com.example.shuttle.service;
 
+import com.example.shuttle.exception.DriverAccountAccessException;
 import com.example.shuttle.exception.DriverAccountConflictException;
 import com.example.shuttle.model.DriverAccount;
 import com.example.shuttle.model.RouteInfo;
@@ -12,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
@@ -34,87 +36,182 @@ class DriverAccountServiceTest {
     }
 
     @Test
-    void bindOrRegisterByOpenIdThrowsWhenVehicleBelongsToAnotherOpenId() {
+    void bindOrLoginByOpenIdThrowsWhenVehicleBelongsToAnotherOpenId() {
         String openId = "openid-new";
         String vehicleId = "BUS-01";
+        DriverAccount boundAccount = account("openid-old", "Old Driver", vehicleId, "R1");
 
-        when(routeService.requireRoute("R2")).thenReturn(route("R2"));
-        when(driverAccountRepository.findByOpenId(openId)).thenReturn(null);
-        when(driverAccountRepository.findByVehicleId(vehicleId))
-                .thenReturn(account("openid-old", "Old Driver", vehicleId, "R1"));
+        when(driverAccountRepository.findByVehicleId(vehicleId)).thenReturn(boundAccount);
+        when(routeService.requireRoute("R1")).thenReturn(route("R1"));
 
         assertThrows(DriverAccountConflictException.class,
-                () -> service.bindOrRegisterByOpenId(openId, "New Driver", vehicleId, "R2"));
+                () -> service.bindOrLoginByOpenId(openId, vehicleId, null));
     }
 
     @Test
-    void bindOrRegisterByOpenIdInsertsNewAccountWhenBindingDoesNotExist() {
+    void bindOrLoginByOpenIdBindsOpenIdWhenVehicleIsPreRegistered() {
         String openId = "openid-1";
-        String driverName = "Alice";
         String vehicleId = "BUS-01";
-        String routeId = "R1";
-        DriverAccount insertedAccount = account(openId, driverName, vehicleId, routeId);
+        DriverAccount preRegisteredAccount = account(null, "Alice", vehicleId, "R1");
+        preRegisteredAccount.setPairingCodeHash("9157a26d78ddfa4e01d61409b97143280af9ac5026987ae901b971c1384dd188");
+        DriverAccount boundAccount = account(openId, "Alice", vehicleId, "R1");
 
-        when(routeService.requireRoute(routeId)).thenReturn(route(routeId));
-        when(driverAccountRepository.findByOpenId(openId)).thenReturn(null, insertedAccount);
-        when(driverAccountRepository.findByVehicleId(vehicleId)).thenReturn(null);
+        when(driverAccountRepository.findByVehicleId(vehicleId)).thenReturn(preRegisteredAccount, boundAccount);
+        when(driverAccountRepository.findByOpenId(openId)).thenReturn(null);
+        when(driverAccountRepository.bindOpenIdIfAbsent(openId, vehicleId)).thenReturn(1);
+        when(routeService.requireRoute("R1")).thenReturn(route("R1"));
 
-        DriverAccount result = service.bindOrRegisterByOpenId(openId, driverName, vehicleId, routeId);
+        DriverAccount result = service.bindOrLoginByOpenId(openId, vehicleId, "BUS01-PAIR-2026");
 
         assertEquals(openId, result.getOpenId());
         assertEquals(vehicleId, result.getVehicleId());
-        verify(driverAccountRepository).insertAccount(openId, driverName, vehicleId, routeId);
+        verify(driverAccountRepository).bindOpenIdIfAbsent(openId, vehicleId);
     }
 
     @Test
-    void bindOrRegisterByOpenIdUpdatesExistingAccountForSameOpenId() {
+    void bindOrLoginByOpenIdReturnsExistingBindingForSameOpenId() {
         String openId = "openid-1";
-        String driverName = "Alice Updated";
         String vehicleId = "BUS-02";
-        String routeId = "R2";
-        DriverAccount existingAccount = account(openId, "Alice", "BUS-01", "R1");
-        DriverAccount updatedAccount = account(openId, driverName, vehicleId, routeId);
+        DriverAccount existingAccount = account(openId, "Alice", vehicleId, "R2");
 
-        when(routeService.requireRoute(routeId)).thenReturn(route(routeId));
-        when(driverAccountRepository.findByOpenId(openId)).thenReturn(existingAccount, updatedAccount);
-        when(driverAccountRepository.findByVehicleId(vehicleId)).thenReturn(null);
+        when(driverAccountRepository.findByOpenId(openId)).thenReturn(existingAccount);
+        when(driverAccountRepository.findByVehicleId(vehicleId)).thenReturn(existingAccount);
+        when(routeService.requireRoute("R2")).thenReturn(route("R2"));
 
-        DriverAccount result = service.bindOrRegisterByOpenId(openId, driverName, vehicleId, routeId);
+        DriverAccount result = service.bindOrLoginByOpenId(openId, vehicleId, null);
 
-        assertEquals(driverName, result.getDriverName());
-        assertEquals(vehicleId, result.getVehicleId());
-        assertEquals(routeId, result.getRouteId());
-        verify(driverAccountRepository).updateAccountByOpenId(openId, driverName, vehicleId, routeId);
+        assertSame(existingAccount, result);
     }
 
     @Test
-    void bindOrRegisterByOpenIdThrowsConflictWhenInsertHitsDuplicateKey() {
+    void bindOrLoginByOpenIdThrowsWhenOpenIdAlreadyBoundToAnotherVehicle() {
         String openId = "openid-dup";
-        String driverName = "Alice";
-        String vehicleId = "BUS-09";
-        String routeId = "R9";
+        DriverAccount openIdAccount = account(openId, "Alice", "BUS-09", "R9");
+        DriverAccount targetVehicleAccount = account(null, "Bob", "BUS-10", "R1");
 
-        when(routeService.requireRoute(routeId)).thenReturn(route(routeId));
-        when(driverAccountRepository.findByOpenId(openId)).thenReturn(null);
-        when(driverAccountRepository.findByVehicleId(vehicleId)).thenReturn(null);
-        doThrow(new DuplicateKeyException("duplicate"))
-                .when(driverAccountRepository)
-                .insertAccount(openId, driverName, vehicleId, routeId);
+        when(driverAccountRepository.findByOpenId(openId)).thenReturn(openIdAccount);
+        when(driverAccountRepository.findByVehicleId("BUS-10")).thenReturn(targetVehicleAccount);
+        when(routeService.requireRoute("R1")).thenReturn(route("R1"));
 
         DriverAccountConflictException ex = assertThrows(DriverAccountConflictException.class,
-                () -> service.bindOrRegisterByOpenId(openId, driverName, vehicleId, routeId));
+                () -> service.bindOrLoginByOpenId(openId, "BUS-10", null));
 
-        assertEquals("Vehicle is already bound to another driver account", ex.getMessage());
+        assertEquals("当前微信号已绑定其他车辆，请联系管理员", ex.getMessage());
     }
 
     @Test
-    void bindOrRegisterByOpenIdThrowsWhenRouteDoesNotExist() {
-        when(routeService.requireRoute("R404")).thenThrow(new IllegalArgumentException("线路不存在: R404"));
+    void bindOrLoginByOpenIdThrowsWhenVehicleIsNotPreRegistered() {
+        when(driverAccountRepository.findByVehicleId("BUS-404")).thenReturn(null);
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> service.bindOrRegisterByOpenId("openid-404", "Alice", "BUS-01", "R404"));
+                () -> service.bindOrLoginByOpenId("openid-404", "BUS-404", null));
 
-        assertEquals("线路不存在: R404", ex.getMessage());
+        assertEquals("车辆未预置，请联系管理员", ex.getMessage());
+    }
+
+    @Test
+    void bindOrLoginByOpenIdThrowsWhenDriverAccountDisabled() {
+        DriverAccount disabledAccount = account(null, "Alice", "BUS-66", "R1");
+        disabledAccount.setEnabled(false);
+        when(driverAccountRepository.findByVehicleId("BUS-66")).thenReturn(disabledAccount);
+        when(routeService.requireRoute("R1")).thenReturn(route("R1"));
+
+        DriverAccountAccessException ex = assertThrows(DriverAccountAccessException.class,
+                () -> service.bindOrLoginByOpenId("openid-disabled", "BUS-66", null));
+
+        assertEquals("司机账号已停用，请联系管理员", ex.getMessage());
+    }
+
+    @Test
+    void bindOrLoginByOpenIdRequiresAndVerifiesPairingCodeForFirstBinding() {
+        DriverAccount account = account(null, "Alice", "BUS-PAIR", "R1");
+        account.setPairingCodeHash("9157a26d78ddfa4e01d61409b97143280af9ac5026987ae901b971c1384dd188");
+        DriverAccount bound = account("openid-pair", "Alice", "BUS-PAIR", "R1");
+
+        when(driverAccountRepository.findByVehicleId("BUS-PAIR")).thenReturn(account, bound);
+        when(driverAccountRepository.findByOpenId("openid-pair")).thenReturn(null);
+        when(driverAccountRepository.bindOpenIdIfAbsent("openid-pair", "BUS-PAIR")).thenReturn(1);
+        when(routeService.requireRoute("R1")).thenReturn(route("R1"));
+
+        DriverAccount result = service.bindOrLoginByOpenId("openid-pair", "BUS-PAIR", "BUS01-PAIR-2026");
+
+        assertEquals("openid-pair", result.getOpenId());
+        verify(driverAccountRepository).bindOpenIdIfAbsent("openid-pair", "BUS-PAIR");
+    }
+
+    @Test
+    void bindOrLoginByOpenIdRejectsWrongPairingCode() {
+        DriverAccount account = account(null, "Alice", "BUS-PAIR", "R1");
+        account.setPairingCodeHash("9157a26d78ddfa4e01d61409b97143280af9ac5026987ae901b971c1384dd188");
+        when(driverAccountRepository.findByVehicleId("BUS-PAIR")).thenReturn(account);
+        when(routeService.requireRoute("R1")).thenReturn(route("R1"));
+
+        assertThrows(DriverAccountAccessException.class,
+                () -> service.bindOrLoginByOpenId("openid-pair", "BUS-PAIR", "wrong-code"));
+    }
+
+    @Test
+    void bindOrLoginByOpenIdTranslatesConcurrentOpenIdBindingConflict() {
+        DriverAccount account = account(null, "Alice", "BUS-PAIR", "R1");
+        account.setPairingCodeHash("9157a26d78ddfa4e01d61409b97143280af9ac5026987ae901b971c1384dd188");
+        when(driverAccountRepository.findByVehicleId("BUS-PAIR")).thenReturn(account);
+        when(driverAccountRepository.findByOpenId("openid-race")).thenReturn(null);
+        when(routeService.requireRoute("R1")).thenReturn(route("R1"));
+        doThrow(new DuplicateKeyException("duplicate open_id"))
+                .when(driverAccountRepository)
+                .bindOpenIdIfAbsent("openid-race", "BUS-PAIR");
+
+        DriverAccountConflictException ex = assertThrows(DriverAccountConflictException.class,
+                () -> service.bindOrLoginByOpenId("openid-race", "BUS-PAIR", "BUS01-PAIR-2026"));
+
+        assertEquals("当前微信号已绑定其他车辆，请联系管理员", ex.getMessage());
+    }
+
+    @Test
+    void bindOrLoginByPhoneBindsWechatIdentityToRegisteredPhoneAccount() {
+        DriverAccount unbound = account(null, "Alice", "BUS-01", "R1");
+        unbound.setPhoneLookupHash("phone-hash");
+        DriverAccount bound = account("openid-phone", "Alice", "BUS-01", "R1");
+        bound.setPhoneLookupHash("phone-hash");
+
+        when(driverAccountRepository.findByPhoneLookupHash("phone-hash")).thenReturn(unbound, bound);
+        when(driverAccountRepository.findByOpenId("openid-phone")).thenReturn(null);
+        when(driverAccountRepository.bindOpenIdByPhoneIfAbsent("openid-phone", "phone-hash")).thenReturn(1);
+        when(routeService.requireRoute("R1")).thenReturn(route("R1"));
+
+        DriverAccount result = service.bindOrLoginByPhone("openid-phone", "phone-hash");
+
+        assertSame(bound, result);
+        verify(driverAccountRepository).bindOpenIdByPhoneIfAbsent("openid-phone", "phone-hash");
+    }
+
+    @Test
+    void bindOrLoginByPhoneUsesSameMessageForUnknownAndDisabledAccounts() {
+        when(driverAccountRepository.findByPhoneLookupHash("unknown-hash")).thenReturn(null);
+        DriverAccount disabled = account(null, "Alice", "BUS-02", "R2");
+        disabled.setEnabled(false);
+        when(driverAccountRepository.findByPhoneLookupHash("disabled-hash")).thenReturn(disabled);
+
+        DriverAccountAccessException unknown = assertThrows(DriverAccountAccessException.class,
+                () -> service.bindOrLoginByPhone("openid-a", "unknown-hash"));
+        DriverAccountAccessException disabledResult = assertThrows(DriverAccountAccessException.class,
+                () -> service.bindOrLoginByPhone("openid-b", "disabled-hash"));
+
+        assertEquals("该手机号未登记为司机账号，请联系管理员", unknown.getMessage());
+        assertEquals(unknown.getMessage(), disabledResult.getMessage());
+    }
+
+    @Test
+    void bindOrLoginByPhoneRejectsWechatIdentityBoundToAnotherVehicle() {
+        DriverAccount target = account(null, "Alice", "BUS-01", "R1");
+        DriverAccount existing = account("openid-dup", "Bob", "BUS-02", "R2");
+        when(driverAccountRepository.findByPhoneLookupHash("phone-hash")).thenReturn(target);
+        when(driverAccountRepository.findByOpenId("openid-dup")).thenReturn(existing);
+        when(routeService.requireRoute("R1")).thenReturn(route("R1"));
+
+        DriverAccountAccessException ex = assertThrows(DriverAccountAccessException.class,
+                () -> service.bindOrLoginByPhone("openid-dup", "phone-hash"));
+        assertEquals("该手机号未登记为司机账号，请联系管理员", ex.getMessage());
     }
 
     private DriverAccount account(String openId, String driverName, String vehicleId, String routeId) {

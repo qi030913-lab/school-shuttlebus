@@ -1,4 +1,4 @@
-const { tencentMap } = require('../../../config/index')
+const { tencentMap, features } = require('../../../config/index')
 
 const UPLOAD_THROTTLE_MS = 1000
 
@@ -112,6 +112,7 @@ function createDashboardData() {
     autoUpload: false,
     mockMode: false,
     testing: false,
+    showTestRoute: !!(features && features.enableTestRoute),
     labels: Object.assign({}, LABELS)
   }
 }

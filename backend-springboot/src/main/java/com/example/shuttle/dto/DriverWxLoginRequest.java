@@ -2,9 +2,8 @@ package com.example.shuttle.dto;
 
 public class DriverWxLoginRequest {
     private String code;
-    private String driverName;
     private String vehicleId;
-    private String routeId;
+    private String pairingCode;
 
     public String getCode() {
         return code;
@@ -12,14 +11,6 @@ public class DriverWxLoginRequest {
 
     public void setCode(String code) {
         this.code = code;
-    }
-
-    public String getDriverName() {
-        return driverName;
-    }
-
-    public void setDriverName(String driverName) {
-        this.driverName = driverName;
     }
 
     public String getVehicleId() {
@@ -30,11 +21,11 @@ public class DriverWxLoginRequest {
         this.vehicleId = vehicleId;
     }
 
-    public String getRouteId() {
-        return routeId;
+    public String getPairingCode() {
+        return pairingCode;
     }
 
-    public void setRouteId(String routeId) {
-        this.routeId = routeId;
+    public void setPairingCode(String pairingCode) {
+        this.pairingCode = pairingCode;
     }
 }

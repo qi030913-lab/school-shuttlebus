@@ -2,6 +2,11 @@ const { MESSAGES, TEST_LOCATION_INTERVAL_MS } = require('./constants')
 
 module.exports = {
   async toggleTestLocation() {
+    if (!this.data.showTestRoute) {
+      wx.showToast({ title: '当前环境未开放测试路线', icon: 'none' })
+      return
+    }
+
     if (this.data.testing) {
       this.stopTestLocationSimulation(true, MESSAGES.testStopped)
       return

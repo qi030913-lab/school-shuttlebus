@@ -1,17 +1,27 @@
 package com.example.shuttle.controller;
 
+import com.example.shuttle.config.ShuttleSecurityProperties;
+import com.example.shuttle.exception.DriverAccountAccessException;
 import com.example.shuttle.exception.DriverAccountConflictException;
 import com.example.shuttle.exception.TripStateException;
+import com.example.shuttle.exception.WechatPhoneAuthorizationException;
+import com.example.shuttle.exception.WechatServiceException;
 import com.example.shuttle.model.DriverAccount;
 import com.example.shuttle.model.DriverSession;
 import com.example.shuttle.model.VehicleLocation;
 import com.example.shuttle.model.WxCode2SessionResult;
+import com.example.shuttle.model.WechatPhoneNumberResult;
 import com.example.shuttle.service.DriverAccountService;
 import com.example.shuttle.service.DriverIdentityService;
 import com.example.shuttle.service.DriverRequestValidator;
+import com.example.shuttle.service.DriverLoginDiagnosticsService;
+import com.example.shuttle.service.PhoneIdentityService;
+import com.example.shuttle.service.UserQueryService;
 import com.example.shuttle.service.VehicleLocationService;
 import com.example.shuttle.service.VehicleUpdatePushService;
 import com.example.shuttle.service.WechatAuthService;
+import com.example.shuttle.service.WechatPhoneNumberService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -51,11 +61,137 @@ class DriverControllerTest {
     private DriverRequestValidator driverRequestValidator;
 
     @MockBean
+    private UserQueryService userQueryService;
+
+    @MockBean
     private WechatAuthService wechatAuthService;
+
+    @MockBean
+    private ShuttleSecurityProperties shuttleSecurityProperties;
+
+    @MockBean
+    private WechatPhoneNumberService wechatPhoneNumberService;
+
+    @MockBean
+    private PhoneIdentityService phoneIdentityService;
+
+    @MockBean
+    private DriverLoginDiagnosticsService driverLoginDiagnosticsService;
+
+    @BeforeEach
+    void enableLegacyLoginForExistingControllerTests() {
+        when(shuttleSecurityProperties.isLegacyDriverLoginEnabled()).thenReturn(true);
+    }
+
+    @Test
+    void phoneLoginReturnsTokenAndDoesNotExposeSensitiveDriverFields() throws Exception {
+        WxCode2SessionResult sessionInfo = new WxCode2SessionResult();
+        sessionInfo.setOpenId("openid-phone");
+        WechatPhoneNumberResult phone = new WechatPhoneNumberResult(
+                "+8613800000001", "13800000001", "86", "app-id", 1784282400
+        );
+        DriverAccount account = driverAccount("openid-phone", "driver-a", "BUS-01", "R1");
+        account.setPhone("138****0001");
+        account.setPhoneLookupHash("phone-hash");
+        DriverSession session = driverSession("token-phone-1234567890abcdef", "openid-phone", "BUS-01");
+
+        when(wechatAuthService.codeToSession("login-code", "phone-code")).thenReturn(sessionInfo);
+        when(wechatPhoneNumberService.getPhoneNumber("phone-code", "openid-phone")).thenReturn(phone);
+        when(phoneIdentityService.createLookupHash("86", "13800000001")).thenReturn("phone-hash");
+        when(driverAccountService.bindOrLoginByPhone("openid-phone", "phone-hash")).thenReturn(account);
+        when(driverIdentityService.createOrRefreshSession(account)).thenReturn(session);
+
+        mockMvc.perform(post("/api/driver/phone-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"loginCode":"login-code","phoneCode":"phone-code"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.loginToken").value("token-phone-1234567890abcdef"))
+                .andExpect(jsonPath("$.data.driver.vehicleId").value("BUS-01"))
+                .andExpect(jsonPath("$.data.driver.openId").doesNotExist())
+                .andExpect(jsonPath("$.data.driver.phone").doesNotExist())
+                .andExpect(jsonPath("$.data.driver.phoneLookupHash").doesNotExist());
+
+        verify(driverLoginDiagnosticsService).recordPhoneLoginAttempt();
+        verify(driverLoginDiagnosticsService).recordPhoneLoginSuccess();
+    }
+
+    @Test
+    void phoneLoginRejectsMissingCodesBeforeCallingWechat() throws Exception {
+        doThrow(new IllegalArgumentException("微信登录凭证和手机号授权凭证不能为空"))
+                .when(driverRequestValidator).validatePhoneLoginRequest(any());
+
+        mockMvc.perform(post("/api/driver/phone-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginCode\":\"\",\"phoneCode\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("微信登录凭证和手机号授权凭证不能为空"));
+
+        verify(wechatAuthService, never()).codeToSession(anyString(), anyString());
+    }
+
+    @Test
+    void phoneLoginMapsAuthorizationAndWechatProviderFailures() throws Exception {
+        WxCode2SessionResult sessionInfo = new WxCode2SessionResult();
+        sessionInfo.setOpenId("openid-phone");
+        when(wechatAuthService.codeToSession("login-code", "invalid-code")).thenReturn(sessionInfo);
+        when(wechatPhoneNumberService.getPhoneNumber("invalid-code", "openid-phone"))
+                .thenThrow(new WechatPhoneAuthorizationException("手机号授权已失效，请重新授权"));
+
+        mockMvc.perform(post("/api/driver/phone-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginCode\":\"login-code\",\"phoneCode\":\"invalid-code\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("手机号授权已失效，请重新授权"));
+
+        when(wechatAuthService.codeToSession("login-code", "provider-error")).thenReturn(sessionInfo);
+        when(wechatPhoneNumberService.getPhoneNumber("provider-error", "openid-phone"))
+                .thenThrow(new WechatServiceException("调用微信手机号接口失败"));
+        mockMvc.perform(post("/api/driver/phone-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginCode\":\"login-code\",\"phoneCode\":\"provider-error\"}"))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.message").value("调用微信手机号接口失败"));
+    }
+
+    @Test
+    void phoneLoginUsesUniformForbiddenResponseForUnavailableDriverAccount() throws Exception {
+        WxCode2SessionResult sessionInfo = new WxCode2SessionResult();
+        sessionInfo.setOpenId("openid-phone");
+        WechatPhoneNumberResult phone = new WechatPhoneNumberResult(
+                "+8613900000000", "13900000000", "86", "app-id", 1784282400
+        );
+        when(wechatAuthService.codeToSession("login-code", "phone-code")).thenReturn(sessionInfo);
+        when(wechatPhoneNumberService.getPhoneNumber("phone-code", "openid-phone")).thenReturn(phone);
+        when(phoneIdentityService.createLookupHash("86", "13900000000")).thenReturn("unknown-hash");
+        when(driverAccountService.bindOrLoginByPhone("openid-phone", "unknown-hash"))
+                .thenThrow(new DriverAccountAccessException("该手机号未登记为司机账号，请联系管理员"));
+
+        mockMvc.perform(post("/api/driver/phone-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"loginCode\":\"login-code\",\"phoneCode\":\"phone-code\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("该手机号未登记为司机账号，请联系管理员"))
+                .andExpect(jsonPath("$.data").doesNotExist());
+
+        verify(driverLoginDiagnosticsService).recordPhoneLoginAttempt();
+        verify(driverLoginDiagnosticsService).recordPhoneLoginFailure();
+    }
+
+    @Test
+    void legacyWxLoginIsHiddenWhenCompatibilitySwitchIsDisabled() throws Exception {
+        when(shuttleSecurityProperties.isLegacyDriverLoginEnabled()).thenReturn(false);
+
+        mockMvc.perform(post("/api/driver/wx-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"wx-code\",\"vehicleId\":\"BUS-01\"}"))
+                .andExpect(status().isNotFound());
+    }
 
     @Test
     void wxLoginReturnsBadRequestWhenRequiredFieldsAreMissing() throws Exception {
-        doThrow(new IllegalArgumentException("code、司机姓名、车辆编号、线路不能为空"))
+        doThrow(new IllegalArgumentException("code、车辆编号不能为空"))
                 .when(driverRequestValidator)
                 .validateWxLoginRequest(any());
 
@@ -64,17 +200,15 @@ class DriverControllerTest {
                         .content("""
                                 {
                                   "code": "",
-                                  "driverName": "driver-a",
-                                  "vehicleId": "BUS-01",
-                                  "routeId": "R1"
+                                  "vehicleId": "BUS-01"
                                 }
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.message").value("code、司机姓名、车辆编号、线路不能为空"));
+                .andExpect(jsonPath("$.message").value("code、车辆编号不能为空"));
 
-        verify(wechatAuthService, never()).codeToSession(anyString());
-        verify(driverAccountService, never()).bindOrRegisterByOpenId(anyString(), anyString(), anyString(), anyString());
+        verify(wechatAuthService, never()).codeToSession(anyString(), anyString());
+        verify(driverAccountService, never()).bindOrLoginByOpenId(anyString(), anyString(), anyString());
     }
 
     @Test
@@ -86,8 +220,8 @@ class DriverControllerTest {
         DriverAccount account = driverAccount("openid-1", "driver-a", "BUS-01", "R1");
         DriverSession session = driverSession("token-1234567890abcdef1234567890ab", "openid-1", "BUS-01");
 
-        when(wechatAuthService.codeToSession("wx-code")).thenReturn(sessionInfo);
-        when(driverAccountService.bindOrRegisterByOpenId("openid-1", "driver-a", "BUS-01", "R1"))
+        when(wechatAuthService.codeToSession("wx-code", "BUS-01")).thenReturn(sessionInfo);
+        when(driverAccountService.bindOrLoginByOpenId("openid-1", "BUS-01", null))
                 .thenReturn(account);
         when(driverIdentityService.createOrRefreshSession(account)).thenReturn(session);
 
@@ -96,16 +230,14 @@ class DriverControllerTest {
                         .content("""
                                 {
                                   "code": "wx-code",
-                                  "driverName": "driver-a",
-                                  "vehicleId": "BUS-01",
-                                  "routeId": "R1"
+                                  "vehicleId": "BUS-01"
                                 }
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value("登录成功"))
                 .andExpect(jsonPath("$.data.loginToken").value("token-1234567890abcdef1234567890ab"))
-                .andExpect(jsonPath("$.data.driver.openId").value("openid-1"))
+                .andExpect(jsonPath("$.data.driver.openId").doesNotExist())
                 .andExpect(jsonPath("$.data.driver.vehicleId").value("BUS-01"))
                 .andExpect(jsonPath("$.data.mockMode").value(true));
     }
@@ -115,23 +247,56 @@ class DriverControllerTest {
         WxCode2SessionResult sessionInfo = new WxCode2SessionResult();
         sessionInfo.setOpenId("openid-2");
 
-        when(wechatAuthService.codeToSession("wx-code")).thenReturn(sessionInfo);
-        when(driverAccountService.bindOrRegisterByOpenId("openid-2", "driver-b", "BUS-01", "R1"))
-                .thenThrow(new DriverAccountConflictException("Vehicle is already bound to another driver account"));
+        when(wechatAuthService.codeToSession("wx-code", "BUS-01")).thenReturn(sessionInfo);
+        when(driverAccountService.bindOrLoginByOpenId("openid-2", "BUS-01", null))
+                .thenThrow(new DriverAccountConflictException("当前车辆已绑定其他微信号，请联系管理员"));
 
         mockMvc.perform(post("/api/driver/wx-login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
                                   "code": "wx-code",
-                                  "driverName": "driver-b",
-                                  "vehicleId": "BUS-01",
-                                  "routeId": "R1"
+                                  "vehicleId": "BUS-01"
                                 }
                                 """))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.message").value("Vehicle is already bound to another driver account"));
+                .andExpect(jsonPath("$.message").value("当前车辆已绑定其他微信号，请联系管理员"));
+    }
+
+    @Test
+    void wxLoginReturnsForbiddenWhenDriverAccountDisabled() throws Exception {
+        WxCode2SessionResult sessionInfo = new WxCode2SessionResult();
+        sessionInfo.setOpenId("openid-disabled");
+
+        when(wechatAuthService.codeToSession("wx-code", "BUS-03")).thenReturn(sessionInfo);
+        when(driverAccountService.bindOrLoginByOpenId("openid-disabled", "BUS-03", null))
+                .thenThrow(new DriverAccountAccessException("司机账号已停用，请联系管理员"));
+
+        mockMvc.perform(post("/api/driver/wx-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "code": "wx-code",
+                                  "vehicleId": "BUS-03"
+                                }
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("司机账号已停用，请联系管理员"));
+    }
+
+    @Test
+    void logoutRevokesServerSession() throws Exception {
+        mockMvc.perform(post("/api/driver/logout")
+                        .header("X-Driver-Token", "token-logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.message").value("已退出登录"));
+
+        verify(driverIdentityService).revokeSession(any());
     }
 
     @Test
@@ -153,6 +318,7 @@ class DriverControllerTest {
                 .andExpect(jsonPath("$.data.status").value("RUNNING"));
 
         verify(vehicleLocationService).startTrip("BUS-01", "driver-a", "R1");
+        verify(userQueryService).invalidateOverview("R1");
         verify(vehicleUpdatePushService).pushVehicleUpdate(location);
     }
 
@@ -175,6 +341,7 @@ class DriverControllerTest {
                 .andExpect(jsonPath("$.data.status").value("STOPPED"));
 
         verify(vehicleLocationService).stopTrip("BUS-01");
+        verify(userQueryService).invalidateOverview("R1");
         verify(vehicleUpdatePushService).pushVehicleUpdate(location);
     }
 
@@ -204,6 +371,7 @@ class DriverControllerTest {
                 .andExpect(jsonPath("$.data.status").value("RUNNING"));
 
         verify(vehicleLocationService).updateLocation("BUS-01", "driver-a", "R1", 36.123456, 117.123456, 8.5);
+        verify(userQueryService, never()).invalidateOverview(anyString());
         verify(vehicleUpdatePushService).pushVehicleUpdate(location);
     }
 
@@ -229,6 +397,7 @@ class DriverControllerTest {
 
         verify(driverIdentityService, never()).requireDriverAccount(any());
         verify(vehicleLocationService, never()).updateLocation(anyString(), anyString(), anyString(), any(), any(), any());
+        verify(userQueryService, never()).invalidateOverview(anyString());
         verify(vehicleUpdatePushService, never()).pushVehicleUpdate(any());
     }
 
@@ -254,6 +423,7 @@ class DriverControllerTest {
 
         verify(driverIdentityService, never()).requireDriverAccount(any());
         verify(vehicleLocationService, never()).updateLocation(anyString(), anyString(), anyString(), any(), any(), any());
+        verify(userQueryService, never()).invalidateOverview(anyString());
         verify(vehicleUpdatePushService, never()).pushVehicleUpdate(any());
     }
 
@@ -276,6 +446,7 @@ class DriverControllerTest {
                 .andExpect(jsonPath("$.message").value("Login token is invalid or expired"));
 
         verify(vehicleLocationService, never()).updateLocation(anyString(), anyString(), anyString(), any(), any(), any());
+        verify(userQueryService, never()).invalidateOverview(anyString());
         verify(vehicleUpdatePushService, never()).pushVehicleUpdate(any());
     }
 
@@ -301,6 +472,7 @@ class DriverControllerTest {
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.message").value("Trip has not started"));
 
+        verify(userQueryService, never()).invalidateOverview(anyString());
         verify(vehicleUpdatePushService, never()).pushVehicleUpdate(any());
     }
 

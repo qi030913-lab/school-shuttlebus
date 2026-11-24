@@ -1,0 +1,23 @@
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/dev
+
+wechat:
+  miniapp:
+    app-id: ${WECHAT_MINIAPP_APP_ID:}
+    secret: ${WECHAT_MINIAPP_SECRET:}
+    mock-login-enabled: ${WECHAT_MINIAPP_MOCK_LOGIN_ENABLED:false}
+
+shuttle:
+  security:
+    debug-endpoints-enabled: ${SHUTTLE_DEBUG_ENDPOINTS_ENABLED:false}
+    legacy-driver-login-enabled: ${SHUTTLE_LEGACY_DRIVER_LOGIN_ENABLED:false}
+    phone-hmac-secret: ${SHUTTLE_PHONE_HMAC_SECRET:dev-only-phone-hmac-secret-change-me}
+    api-allowed-origin-patterns:
+      - http://localhost:*
+      - http://127.0.0.1:*
+      - https://servicewechat.com
+    websocket-allowed-origin-patterns:
+      - http://localhost:*
+      - http://127.0.0.1:*
+      - https://servicewechat.com

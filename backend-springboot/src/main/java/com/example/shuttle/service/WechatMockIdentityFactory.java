@@ -10,10 +10,10 @@ import java.util.HexFormat;
 
 @Component
 public class WechatMockIdentityFactory {
-    public WxCode2SessionResult buildMockResult(String code) {
+    public WxCode2SessionResult buildMockResult(String identityHint) {
         WxCode2SessionResult result = new WxCode2SessionResult();
-        result.setOpenId("mock_" + sha256(code).substring(0, 24));
-        result.setSessionKey("mock_session_" + sha256("session_" + code).substring(0, 24));
+        result.setOpenId("mock_" + sha256(identityHint).substring(0, 24));
+        result.setSessionKey("mock_session_" + sha256("session_" + identityHint).substring(0, 24));
         result.setMockMode(true);
         return result;
     }

@@ -160,28 +160,47 @@ module.exports = {
   },
 
   onUnload() {
-    this.clearVehicleMarkerAnimation()
-    this.clearVehicleMarkerDataSyncTimer()
-
-    if (this.pollTimer) {
-      clearInterval(this.pollTimer)
-      this.pollTimer = null
-    }
-
-    if (this.locationPollTimer) {
-      clearInterval(this.locationPollTimer)
-      this.locationPollTimer = null
-    }
-
-    this.clearSocketReconnectTimer()
-
+    this.pauseRealtime()
     this.socketClosedByUser = true
     if (this.socketTask) {
       this.socketTask.close()
       this.socketTask = null
     }
+    this.clearVehicleMarkerAnimation()
+    this.clearVehicleMarkerDataSyncTimer()
 
     this.vehicleMarkers = []
     this.vehicleMotionMap = {}
+  },
+
+  onHide() {
+    this.pauseRealtime()
+    this.socketClosedByUser = true
+    this.clearSocketReconnectTimer()
+    if (this.socketTask) {
+      this.socketTask.close()
+      this.socketTask = null
+    }
+  },
+
+  onShow() {
+    if (this.socketTask || !this.socketClosedByUser) {
+      return
+    }
+    this.socketClosedByUser = false
+    this.connectSocket()
+    this.pollTimer = setInterval(() => this.loadOverview(false), this.locationPollIntervalMs || 15000)
+    this.startLocationPolling()
+  },
+
+  pauseRealtime() {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer)
+      this.pollTimer = null
+    }
+    if (this.locationPollTimer) {
+      clearInterval(this.locationPollTimer)
+      this.locationPollTimer = null
+    }
   }
 }

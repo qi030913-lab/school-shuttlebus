@@ -1,135 +1,117 @@
 const { request } = require('../../common/request')
+const config = require('../../config/index')
+
+function wxLogin() {
+  return new Promise((resolve, reject) => {
+    wx.login({ success: resolve, fail: reject })
+  })
+}
 
 Page({
   data: {
-    driverName: '张师傅',
-    vehicleId: 'BUS-01',
-    routes: [],
-    routeIndex: 0,
-    routeText: '加载中...',
     logging: false,
-    routeLoading: true,
-    routeLoadError: false
+    checkingSession: true,
+    statusMessage: '正在确认登录状态…',
+    showMockPhoneLogin: config.envVersion === 'develop'
+      && !!(config.features && config.features.enableMockPhoneLogin)
   },
 
   async onLoad() {
-    await this.loadRoutes()
+    await this.restoreExistingSession()
   },
 
-  buildRouteText(routes, routeIndex) {
-    const route = routes[routeIndex]
-    if (!route) {
-      return '暂无线路'
+  async restoreExistingSession() {
+    const driverInfo = wx.getStorageSync('driverInfo') || {}
+    if (!driverInfo.loginToken) {
+      this.setData({ checkingSession: false, statusMessage: '' })
+      return
     }
-    const serviceTime = route.serviceTime ? `（${route.serviceTime}）` : ''
-    return `${route.routeName}${serviceTime}`
-  },
 
-  async loadRoutes() {
-    this.setData({
-      routeLoading: true,
-      routeLoadError: false,
-      routeText: '加载中...'
-    })
     try {
-      const routes = await request('/api/common/routes')
-      const safeRoutes = Array.isArray(routes) ? routes : []
-      this.setData({
-        routes: safeRoutes,
-        routeIndex: 0,
-        routeText: this.buildRouteText(safeRoutes, 0),
-        routeLoading: false,
-        routeLoadError: false
-      })
-    } catch (e) {
-      this.setData({
-        routes: [],
-        routeIndex: 0,
-        routeText: '线路加载失败，请重试',
-        routeLoading: false,
-        routeLoadError: true
-      })
-      wx.showToast({ title: '加载线路失败', icon: 'none' })
+      const driver = await request('/api/driver/me')
+      this.saveDriverSession(driverInfo.loginToken, driverInfo.mockMode, driver)
+      wx.redirectTo({ url: '/pages/dashboard/dashboard' })
+    } catch (error) {
+      wx.removeStorageSync('driverInfo')
+      this.setData({ checkingSession: false, statusMessage: '登录已过期，请重新验证手机号' })
     }
   },
 
-  onRetryRoutes() {
-    this.loadRoutes()
+  async onGetPhoneNumber(event) {
+    if (this.data.logging || this.data.checkingSession) {
+      return
+    }
+
+    const detail = (event && event.detail) || {}
+    if (!detail.code) {
+      const message = this.resolvePhoneAuthorizationError(detail)
+      this.setData({ statusMessage: message })
+      wx.showToast({ title: message, icon: 'none' })
+      return
+    }
+
+    await this.completePhoneLogin(detail.code)
   },
 
-  onDriverNameInput(e) {
-    this.setData({ driverName: e.detail.value })
+  async loginWithMockPhone() {
+    if (this.data.logging || this.data.checkingSession || !this.data.showMockPhoneLogin) {
+      return
+    }
+    await this.completePhoneLogin('mock-phone:13800000001')
   },
 
-  onVehicleIdInput(e) {
-    this.setData({ vehicleId: e.detail.value })
-  },
-
-  onRouteChange(e) {
-    const routeIndex = Number(e.detail.value)
-    this.setData({
-      routeIndex,
-      routeText: this.buildRouteText(this.data.routes, routeIndex)
-    })
-  },
-
-  async login() {
-    const { driverName, vehicleId, routes, routeIndex, logging, routeLoading, routeLoadError } = this.data
-    const route = routes[routeIndex]
-    if (logging) {
-      return
-    }
-    if (routeLoading) {
-      wx.showToast({ title: '线路正在加载', icon: 'none' })
-      return
-    }
-    if (routeLoadError) {
-      wx.showToast({ title: '线路加载失败', icon: 'none' })
-      return
-    }
-    if (!driverName || !vehicleId) {
-      wx.showToast({ title: '请填写完整', icon: 'none' })
-      return
-    }
-    if (!route) {
-      wx.showToast({ title: '请先选择线路', icon: 'none' })
-      return
-    }
-
-    this.setData({ logging: true })
+  async completePhoneLogin(phoneCode) {
+    this.setData({ logging: true, statusMessage: '正在核验司机身份…' })
     try {
-      const loginRes = await new Promise((resolve, reject) => {
-        wx.login({
-          success: resolve,
-          fail: reject
-        })
-      })
-      if (!loginRes.code) {
-        throw new Error('未获取到微信登录 code')
+      const loginResult = await wxLogin()
+      if (!loginResult.code) {
+        throw new Error('未获取到微信登录凭证，请重试')
       }
-      const result = await request('/api/driver/wx-login', 'POST', {
-        code: loginRes.code,
-        driverName,
-        vehicleId,
-        routeId: route.routeId
+
+      const result = await request('/api/driver/phone-login', 'POST', {
+        loginCode: loginResult.code,
+        phoneCode
       })
       const driver = result.driver || {}
-      wx.setStorageSync('driverInfo', {
-        loginToken: result.loginToken,
-        mockMode: !!result.mockMode,
-        driverName: driver.driverName,
-        vehicleId: driver.vehicleId,
-        routeId: driver.routeId,
-        routeName: route.routeName,
-        openId: driver.openId
+      this.saveDriverSession(result.loginToken, !!result.mockMode, driver)
+      this.setData({ statusMessage: '验证成功，正在进入司机面板…' })
+      wx.showToast({
+        title: result.mockMode ? '开发登录成功' : '登录成功',
+        icon: 'success'
       })
-      wx.showToast({ title: result.mockMode ? 'Mock登录成功' : '登录成功', icon: 'success' })
       wx.redirectTo({ url: '/pages/dashboard/dashboard' })
-    } catch (e) {
-      const msg = e && e.message ? e.message : (e && e.msg ? e.msg : '登录失败')
-      wx.showToast({ title: msg, icon: 'none' })
+    } catch (error) {
+      const message = this.resolveRequestError(error)
+      this.setData({ statusMessage: message })
+      wx.showToast({ title: message, icon: 'none' })
     } finally {
       this.setData({ logging: false })
     }
+  },
+
+  saveDriverSession(loginToken, mockMode, driver) {
+    wx.setStorageSync('driverInfo', {
+      loginToken,
+      mockMode: !!mockMode,
+      driverName: driver.driverName || '',
+      vehicleId: driver.vehicleId || '',
+      routeId: driver.routeId || '',
+      routeName: driver.routeName || ''
+    })
+  },
+
+  resolvePhoneAuthorizationError(detail) {
+    if (Number(detail.errno) === 1400001) {
+      return '手机号验证额度不足，请联系管理员'
+    }
+    const errorMessage = detail.errMsg || ''
+    if (/deny|cancel/i.test(errorMessage)) {
+      return '你已取消手机号授权，暂时无法登录司机端'
+    }
+    return '未获得手机号授权，请重新点击登录'
+  },
+
+  resolveRequestError(error) {
+    return (error && (error.message || error.msg || error.errMsg)) || '登录失败，请稍后重试'
   }
 })

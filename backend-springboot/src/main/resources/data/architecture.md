@@ -11,7 +11,7 @@
 
 ## 司机端调用链
 
-司机打开小程序 -> 调用 `wx.login` 获取 `code` -> 请求后端 `/api/driver/wx-login` -> 后端调用微信 `jscode2session` 或本地 mock 登录 -> 绑定 `driver_account` -> 生成 `driver_login_session` -> 返回 `loginToken` -> 司机端调用发车、收车、上传位置接口时带上 `X-Driver-Token`
+司机打开小程序 -> 主动点击 `getPhoneNumber` 并同意授权 -> 同时调用 `wx.login` -> 请求 `/api/driver/phone-login` -> 后端分别换取 `openid` 和手机号 -> 对手机号生成 HMAC 查询摘要 -> 匹配管理员预置的 `driver_account` -> 自动确定车辆和线路 -> 生成 `driver_login_session` -> 返回 `loginToken` -> 司机端调用发车、收车、上传位置接口时带上 `X-Driver-Token`
 
 ## 用户端调用链
 
@@ -23,9 +23,13 @@
 
 负责把小程序 `code` 换成 `openid`，也支持 mock 登录。
 
+### WechatAccessTokenService / WechatPhoneNumberService
+
+负责缓存微信稳定版 Access Token、消费一次性手机号动态凭证并校验手机号水印。真实手机号不会写入日志或返回客户端。
+
 ### DriverAccountService
 
-负责司机与微信 `openid`、车辆、线路的绑定。
+负责按手机号摘要匹配预置司机，并校验司机与微信 `openid`、车辆、线路的绑定。
 
 ### DriverSessionService
 

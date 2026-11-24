@@ -36,7 +36,7 @@ class WechatCode2SessionResponseParserTest {
                         {"errcode":40029,"errmsg":"invalid code"}
                         """));
 
-        assertEquals("微信登录失败: invalid code", ex.getMessage());
+        assertEquals("微信登录凭证已失效，请重试", ex.getMessage());
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.example.shuttle.service;
 
 import com.example.shuttle.exception.TripStateException;
+import com.example.shuttle.config.ShuttleRuntimeProperties;
 import com.example.shuttle.model.RouteInfo;
 import com.example.shuttle.model.VehicleLocation;
 import com.example.shuttle.repository.VehicleLocationRepository;
@@ -11,6 +12,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -73,7 +75,10 @@ class VehicleLocationServiceTest {
 
     @Test
     void updateLocationThrowsWhenTripHasNotStarted() {
-        when(vehicleLocationRepository.findByVehicleId("BUS-01")).thenReturn(null);
+        when(routeService.requireRoute("R1")).thenReturn(route("R1", "route-one"));
+        when(vehicleLocationRepository.updateLocationIfRunning(
+                eq("BUS-01"), eq("R1"), eq("driver-a"), eq(36.123456), eq(117.123456), eq(8.0)
+        )).thenReturn(0);
 
         assertThrows(TripStateException.class,
                 () -> service.updateLocation("BUS-01", "driver-a", "R1", 36.123456, 117.123456, 8.0));
@@ -82,25 +87,25 @@ class VehicleLocationServiceTest {
     @Test
     void updateLocationWritesRuntimeAndHistoryWhenTripIsRunning() {
         String vehicleId = "BUS-02";
-        VehicleLocation current = vehicle(vehicleId, "driver-b", "R2", 36.200000, 117.200000, 5.0, "RUNNING");
         RouteInfo route = route("R2", "route-two");
 
-        when(vehicleLocationRepository.findByVehicleId(vehicleId)).thenReturn(current);
         when(routeService.requireRoute("R2")).thenReturn(route);
+        when(vehicleLocationRepository.updateLocationIfRunning(
+                eq(vehicleId), eq("R2"), eq("driver-b"), eq(36.234567), eq(117.345678), eq(8.5)
+        )).thenReturn(1);
 
         VehicleLocation result = service.updateLocation(vehicleId, "driver-b", "R2", 36.234567, 117.345678, 8.5);
 
         assertEquals("RUNNING", result.getStatus());
         assertEquals(36.234567, result.getLatitude());
         assertEquals(117.345678, result.getLongitude());
-        verify(vehicleLocationRepository).upsertRuntime(
+        verify(vehicleLocationRepository).updateLocationIfRunning(
                 eq(vehicleId),
                 eq("R2"),
                 eq("driver-b"),
                 eq(36.234567),
                 eq(117.345678),
-                eq(8.5),
-                eq("RUNNING")
+                eq(8.5)
         );
         verify(vehicleLocationRepository).insertHistory(
                 eq(vehicleId),
@@ -109,6 +114,7 @@ class VehicleLocationServiceTest {
                 eq(117.345678),
                 eq(8.5)
         );
+        verify(vehicleLocationRepository, never()).findByVehicleId(vehicleId);
     }
 
     @Test
@@ -131,6 +137,22 @@ class VehicleLocationServiceTest {
 
         assertEquals("线路不存在: R404", ex.getMessage());
         verify(vehicleLocationRepository, never()).upsertRuntime(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void getByVehicleIdMarksStaleRunningVehicleOffline() {
+        VehicleLocation stale = vehicle("BUS-STALE", "driver-a", "R1", 36.1, 117.2, 8.0, "RUNNING");
+        stale.setUpdateTime(LocalDateTime.now().minusSeconds(120));
+        when(vehicleLocationRepository.findByVehicleId("BUS-STALE")).thenReturn(stale);
+
+        ShuttleRuntimeProperties properties = new ShuttleRuntimeProperties();
+        properties.setVehicleOfflineSeconds(60);
+        service = new VehicleLocationService(vehicleLocationRepository, routeService, properties);
+
+        VehicleLocation result = service.getByVehicleId("BUS-STALE");
+
+        assertEquals("OFFLINE", result.getStatus());
+        assertEquals(0.0, result.getSpeed());
     }
 
     private VehicleLocation vehicle(String vehicleId, String driverName, String routeId,

@@ -8,24 +8,30 @@
 
 ## 2. 司机端接口
 
-### POST /api/driver/wx-login
+### POST /api/driver/phone-login
 
-司机通过微信小程序 `wx.login` 获取 `code` 后，提交到后端完成登录与绑定。
+司机主动同意微信手机号授权后，提交两个不同用途的一次性凭证。后端用手机号匹配预置司机账号，客户端不能指定车辆。
 
 请求体：
 
 ```json
 {
-  "code": "微信登录返回的code",
-  "driverName": "张师傅",
-  "vehicleId": "BUS-01",
-  "routeId": "R1"
+  "loginCode": "wx.login返回的code",
+  "phoneCode": "getPhoneNumber返回的动态code"
 }
 ```
+
+### POST /api/driver/wx-login
+
+旧车辆配对码登录接口。默认隐藏，仅在显式启用 `SHUTTLE_LEGACY_DRIVER_LOGIN_ENABLED` 时用于过渡或本地兼容。
 
 ### GET /api/driver/me
 
 读取当前登录司机信息。
+
+### POST /api/driver/logout
+
+删除当前登录态。请求头仍需携带 `X-Driver-Token`。
 
 ### POST /api/driver/start
 
@@ -50,6 +56,8 @@
 ```
 
 ## 3. 用户端接口
+
+用户端接口保持匿名访问，不要求司机 Token 或微信登录。
 
 ### GET /api/user/vehicles?routeId=R1
 

@@ -60,6 +60,7 @@ module.exports = {
       this.setTripStatus((result && result.status) || TRIP_STATUS_CODE_STOPPED)
 
       if (logoutAfterStop) {
+        await request('/api/driver/logout', 'POST', {}).catch(() => null)
         wx.removeStorageSync('driverInfo')
         wx.redirectTo({ url: '/pages/login/login' })
         return true
@@ -91,6 +92,7 @@ module.exports = {
       return
     }
 
+    await request('/api/driver/logout', 'POST', {}).catch(() => null)
     wx.removeStorageSync('driverInfo')
     wx.redirectTo({ url: '/pages/login/login' })
   }

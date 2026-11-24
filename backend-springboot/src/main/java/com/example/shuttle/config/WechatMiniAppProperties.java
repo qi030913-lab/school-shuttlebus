@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 public class WechatMiniAppProperties {
     private String appId;
     private String secret;
-    private boolean mockLoginEnabled = true;
+    private boolean mockLoginEnabled = false;
     private int sessionExpireDays = 7;
 
     public String getAppId() {

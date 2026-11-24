@@ -21,6 +21,8 @@ class WebSocketDiagnosticsServiceTest {
     private WebSocketHandshakeDiagnostics webSocketHandshakeDiagnostics;
     @Mock
     private TomcatDiagnosticsService tomcatDiagnosticsService;
+    @Mock
+    private DriverLoginDiagnosticsService driverLoginDiagnosticsService;
 
     private WebSocketDiagnosticsService webSocketDiagnosticsService;
 
@@ -29,7 +31,8 @@ class WebSocketDiagnosticsServiceTest {
         webSocketDiagnosticsService = new WebSocketDiagnosticsService(
                 vehicleWebSocketHandler,
                 webSocketHandshakeDiagnostics,
-                tomcatDiagnosticsService
+                tomcatDiagnosticsService,
+                driverLoginDiagnosticsService
         );
     }
 
@@ -38,11 +41,13 @@ class WebSocketDiagnosticsServiceTest {
         when(vehicleWebSocketHandler.snapshotStats()).thenReturn(Map.of("activeSessions", 3L));
         when(webSocketHandshakeDiagnostics.snapshotStats()).thenReturn(Map.of("handshakeAcceptedCount", 2L));
         when(tomcatDiagnosticsService.snapshotStats()).thenReturn(Map.of("connectorCount", 1));
+        when(driverLoginDiagnosticsService.snapshotStats()).thenReturn(Map.of("phoneLoginAttempts", 4L));
 
         Map<String, Object> stats = webSocketDiagnosticsService.snapshotStats();
 
         assertEquals(3L, stats.get("activeSessions"));
         assertEquals(2L, stats.get("handshakeAcceptedCount"));
         assertEquals(Map.of("connectorCount", 1), stats.get("tomcat"));
+        assertEquals(Map.of("phoneLoginAttempts", 4L), stats.get("driverLogin"));
     }
 }

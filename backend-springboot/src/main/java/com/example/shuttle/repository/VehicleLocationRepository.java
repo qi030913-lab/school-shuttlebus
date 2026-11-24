@@ -23,6 +23,12 @@ public class VehicleLocationRepository {
         return list.isEmpty() ? null : list.get(0);
     }
 
+    public String findStatusByVehicleId(String vehicleId) {
+        String sql = "SELECT status FROM vehicle_runtime WHERE vehicle_id = ? LIMIT 1";
+        List<String> list = jdbcTemplate.query(sql, (rs, rowNum) -> rs.getString("status"), vehicleId);
+        return list.isEmpty() ? null : list.get(0);
+    }
+
     public List<VehicleLocation> findAll() {
         String sql = baseSelect() + " ORDER BY vr.vehicle_id";
         return jdbcTemplate.query(sql, this::mapVehicle);
@@ -50,6 +56,16 @@ public class VehicleLocationRepository {
                     updated_at = NOW()
                 """;
         jdbcTemplate.update(sql, vehicleId, routeId, driverName, latitude, longitude, speed, status);
+    }
+
+    public int updateLocationIfRunning(String vehicleId, String routeId, String driverName,
+                                       Double latitude, Double longitude, Double speed) {
+        String sql = """
+                UPDATE vehicle_runtime
+                SET route_id = ?, driver_name = ?, latitude = ?, longitude = ?, speed = ?, updated_at = NOW()
+                WHERE vehicle_id = ? AND status = 'RUNNING'
+                """;
+        return jdbcTemplate.update(sql, routeId, driverName, latitude, longitude, speed, vehicleId);
     }
 
     public void insertHistory(String vehicleId, String routeId, Double latitude, Double longitude, Double speed) {

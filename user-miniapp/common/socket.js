@@ -4,6 +4,22 @@ function normalizeSocketPayload(body) {
   const payload = body && typeof body === 'object' ? body : {}
   const data = payload.data
 
+  if (payload.type === 'vehicle_update' && payload.vehicle && typeof payload.vehicle === 'object') {
+    return {
+      type: 'vehicle_update',
+      vehicle: payload.vehicle,
+      raw: payload
+    }
+  }
+
+  if (Array.isArray(payload.vehicles)) {
+    return {
+      type: 'vehicles_snapshot',
+      vehicles: payload.vehicles,
+      raw: payload
+    }
+  }
+
   if (Array.isArray(data)) {
     return {
       type: 'vehicles_snapshot',

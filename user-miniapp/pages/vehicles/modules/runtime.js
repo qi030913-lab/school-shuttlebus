@@ -71,16 +71,40 @@ module.exports = {
   },
 
   onUnload() {
-    if (this.pollTimer) {
-      clearInterval(this.pollTimer)
-      this.pollTimer = null
-    }
-    this.clearSocketReconnectTimer()
+    this.pauseRealtime()
     this.socketClosedByUser = true
     if (this.socketTask) {
       this.socketTask.close()
       this.socketTask = null
     }
     this.vehicleMotionMap = {}
+  },
+
+  onHide() {
+    this.pauseRealtime()
+    this.socketClosedByUser = true
+    this.clearSocketReconnectTimer()
+    if (this.socketTask) {
+      this.socketTask.close()
+      this.socketTask = null
+    }
+  },
+
+  onShow() {
+    if (this.socketTask || !this.socketClosedByUser || (!this.data.routeId && !this.data.vehicleId)) {
+      return
+    }
+    this.socketClosedByUser = false
+    this.connectSocket()
+    this.loadOverview(false)
+    this.pollTimer = setInterval(() => this.loadOverview(false), POLL_INTERVAL_MS)
+  },
+
+  pauseRealtime() {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer)
+      this.pollTimer = null
+    }
+    this.clearSocketReconnectTimer()
   }
 }

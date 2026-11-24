@@ -1,210 +1,228 @@
-# 压测脚本说明
+# 压测说明
 
-仓库根目录提供了可复用的压测脚本 [`load-test.js`](./load-test.js)，用于验证后端两条核心链路：
+这个目录现在有两套压测工具：
 
-- `GET /api/user/overview` 概览查询
-- `POST /api/driver/location` 司机实时坐标上报
+- [`k6-load-test.js`](./k6-load-test.js)：推荐日常使用。适合做稳定的 HTTP + WebSocket 混合压测、阈值校验、回归对比。
+- [`load-test.js`](./load-test.js)：适合做本地深挖。它会自动拉起后端、回退到 MySQL 建会话，并能对账 `/api/diagnostics/websocket`。
 
-脚本也支持在压测坐标上报时同时拉起一批 WebSocket 订阅连接，用来观察广播稳定性和吞吐。
+当前这版项目的主要瓶颈不在“有没有 Redis”，而在两条同步链路：
 
-## 先说结论
+1. `POST /api/driver/location` 写运行态和历史表
+2. 坐标上报后向 `/ws/vehicles` 广播增量消息
 
-- 当前项目代码里没有接入 Redis。
-- 这一版项目的主要瓶颈并不是“没上 Redis”，而是坐标上报后的同步数据库写入和广播链路。
-- 现阶段已经把“每次上报都全量广播车辆列表”改成了“按车辆增量广播”，并补了 WebSocket 并发发送保护。
-- 本地压测时请优先使用 `18080` 端口，当前环境里的 `8080` 被其他服务占用了，压测结果会串台。
+## 推荐做法
 
-## 环境要求
+优先用 `k6` 跑持续压测，再用 `load-test.js` 做本地定位。
 
-- Node.js
-- Maven
-- MySQL 8
-- 已初始化好的 `shuttle_demo` 数据库
+- `k6` 更适合把压测配置写进脚本，并用阈值直接标记通过/失败。
+- 当前仓库自带的 Node 脚本更适合回答“到底是服务端没发出去，还是压测机没收全”。
 
-额外说明：
+## 安装 k6
 
-- 脚本默认读取 [`backend-springboot/src/main/resources/application.yml`](./backend-springboot/src/main/resources/application.yml) 里的数据库连接。
-- 如果你的本地数据库连接不同，可以用命令行参数覆盖。
-- 脚本使用当前 Node 运行时提供的 `WebSocket`；如果运行时报 `Global WebSocket is not available`，说明 Node 版本偏老，需要升级运行时。
-
-## 快速开始
-
-### 1. 仅压测概览接口
-
-这个模式不依赖司机登录态，适合先确认服务是否可用。
+Windows 上可以直接按官方文档安装：
 
 ```powershell
-node .\load-test.js --base-url http://127.0.0.1:18080 --no-location
+winget install k6 --source winget
 ```
 
-### 2. 压测实时坐标上报 + WebSocket
+或者：
 
 ```powershell
-node .\load-test.js --base-url http://127.0.0.1:18080
+choco install k6
 ```
 
-默认参数：
-
-- `overviewRequests=400`
-- `overviewConcurrency=40`
-- `locationRequests=300`
-- `locationConcurrency=20`
-- `wsSubscribers=50`
-
-### 3. 仅压测实时坐标上报
+本地验证：
 
 ```powershell
-node .\load-test.js --base-url http://127.0.0.1:18080 --no-overview --location-requests 500 --ws-subscribers 100
+k6 version
 ```
 
-### 4. 由脚本自动启动后端
+## k6 脚本覆盖的场景
 
-脚本会在 `backend-springboot` 目录执行 `mvn spring-boot:run`，并附带：
+[`k6-load-test.js`](./k6-load-test.js) 默认包含三个场景：
 
-- `-Dserver.port=18080`
-- `-Dwechat.miniapp.mock-login-enabled=true`
+- `overview_read`：持续请求 `GET /api/user/overview`
+- `ws_subscribers`：先建立一批 `/ws/vehicles` 订阅连接
+- `location_write`：在 WebSocket 连接建立后持续请求 `POST /api/driver/location`
 
-命令示例：
+默认阈值：
+
+- 全局 `http_req_failed < 1%`
+- `GET /api/user/overview` 的 `p95 < 500ms`
+- `POST /api/driver/location` 的 `p95 < 300ms`
+- WebSocket 连接成功率 `> 99%`
+
+## k6 快速开始
+
+### 1. 开发环境直接跑
+
+先显式开启后端 Mock 登录并使用预置司机手机号。Mock 手机凭证只允许在开发环境使用。
 
 ```powershell
-node .\load-test.js --start-backend --backend-port 18080
+$env:BASE_URL="http://127.0.0.1:18080"
+$env:VEHICLE_ID="BUS-01"
+$env:MOCK_PHONE_CODE="mock-phone:13800000001"
+k6 run ".\pressure test\k6-load-test.js"
 ```
 
-## 登录态获取逻辑
+默认预置数据里已经有：
 
-在压测 `POST /api/driver/location` 时，脚本需要司机端 `X-Driver-Token`。处理顺序如下：
+- `BUS-01 -> R1`
+- `BUS-02 -> R2`
 
-1. 先尝试调用 `/api/driver/wx-login`
-2. 如果登录不可用，再回退到 MySQL 里直接创建压测司机会话
-3. 如果你已经有现成 token，也可以手工传入，完全跳过自动登录
-
-示例：
+### 2. 只压用户概览接口
 
 ```powershell
-node .\load-test.js --base-url http://127.0.0.1:18080 --driver-token your-token
+$env:OVERVIEW_RATE="30"
+$env:OVERVIEW_DURATION_SEC="45"
+$env:LOCATION_RATE="0"
+$env:WS_SUBSCRIBERS="0"
+k6 run ".\pressure test\k6-load-test.js"
 ```
 
-## 常用参数
+### 3. 强化司机上报 + WebSocket
+
+```powershell
+$env:OVERVIEW_RATE="0"
+$env:LOCATION_RATE="20"
+$env:LOCATION_DURATION_SEC="60"
+$env:WS_SUBSCRIBERS="100"
+k6 run ".\pressure test\k6-load-test.js"
+```
+
+### 4. 非 mock 环境复用现成司机 token
+
+如果目标环境关闭了 mock login，直接传 `DRIVER_TOKEN`：
+
+```powershell
+$env:BASE_URL="https://your-host"
+$env:DRIVER_TOKEN="replace-with-driver-token"
+$env:VEHICLE_ID="BUS-01"
+k6 run ".\pressure test\k6-load-test.js"
+```
+
+## k6 常用环境变量
 
 ```text
---base-url <url>               后端地址，默认 http://127.0.0.1:18080
---start-backend                压测前自动启动后端
---backend-port <port>          自动启动后端时使用的端口
---wait-timeout-sec <sec>       等待后端启动超时，默认 120 秒
---driver-token <token>         显式传入司机 token
---route-id <routeId>           压测使用的线路 ID，默认 R1
---vehicle-id <vehicleId>       压测使用的车辆 ID
---driver-name <name>           压测使用的司机名
---overview-requests <count>    概览接口总请求数
---overview-concurrency <count> 概览接口并发数
---location-requests <count>    坐标上报总请求数
---location-concurrency <count> 坐标上报并发数
---ws-subscribers <count>       WebSocket 订阅连接数
---no-overview                  跳过概览接口压测
---no-location                  跳过坐标上报压测
---mysql-host <host>            覆盖 MySQL host
---mysql-port <port>            覆盖 MySQL port
---mysql-user <user>            覆盖 MySQL 用户名
---mysql-password <password>    覆盖 MySQL 密码
---mysql-database <database>    覆盖 MySQL 库名
---verbose                      输出阶段日志
+BASE_URL                    后端地址，默认 http://127.0.0.1:18080
+ROUTE_ID                    概览接口使用的线路，默认 R1
+VEHICLE_ID                  压测司机绑定车辆，默认 BUS-01
+DRIVER_TOKEN                可选，显式传入司机 token
+MOCK_PHONE_CODE             开发手机号凭证，默认 mock-phone:13800000001
+REQUEST_TIMEOUT             HTTP 超时，默认 10s
+
+OVERVIEW_RATE               概览接口每秒迭代数，默认 20
+OVERVIEW_DURATION_SEC       概览接口持续秒数，默认 30
+OVERVIEW_PREALLOCATED_VUS   概览场景预分配 VU，默认 20
+OVERVIEW_MAX_VUS            概览场景最大 VU，默认 60
+OVERVIEW_P95_MS             概览阈值，默认 500
+
+LOCATION_RATE               坐标上报每秒迭代数，默认 10
+LOCATION_DURATION_SEC       坐标上报持续秒数，默认 30
+LOCATION_PREALLOCATED_VUS   上报场景预分配 VU，默认 20
+LOCATION_MAX_VUS            上报场景最大 VU，默认 80
+LOCATION_P95_MS             上报阈值，默认 300
+
+WS_SUBSCRIBERS              WebSocket 订阅连接数，默认 50
+WS_WARMUP_SEC               先建立 WS 再开始上报的预热时间，默认 3
+WS_DRAIN_SEC                上报完成后给 WS 留的排空时间，默认 5
+WS_PING_INTERVAL_MS         WS ping 间隔，默认 15000
+
+BASE_LATITUDE               位置上报起始纬度，默认 36.28
+BASE_LONGITUDE              位置上报起始经度，默认 117.33
 ```
 
-## 输出说明
+## 什么时候用旧的 Node 脚本
 
-脚本最终会输出一段 JSON，重点字段如下：
+[`load-test.js`](./load-test.js) 依然很有用，尤其在这几种情况下：
 
-- `baseUrl`：压测目标地址
-- `tokenSource`：司机 token 来源，可能是 `http-login`、`mysql-session`、`provided-token`
-- `tokenFallbackNote`：HTTP 登录失败时的原因
-- `historyCountBefore` / `historyCountAfter`：压测前后的 `vehicle_location_history` 行数
-- `historyCountDelta`：本次压测新增的历史坐标条数
-- `results`：每个场景的结果数组
+- 你想让脚本自动 `mvn spring-boot:run`
+- 你没有现成司机 token，还想在非 mock 登录失败后回退到 MySQL 建会话
+- 你要读取 `vehicle_location_history` 的压测前后增量
+- 你要对账 `/api/diagnostics/websocket`，分辨“服务端没发”还是“客户端没收全”
 
-单个场景里常看这些字段：
-
-- `ok` / `fail`：成功与失败请求数
-- `avgMs`：平均耗时
-- `p50Ms` / `p95Ms` / `p99Ms`：分位耗时
-- `rps`：吞吐
-- `groupedFailures`：按错误原因聚合后的失败统计
-- `websocketSubscribers`：已建立的 WebSocket 订阅数
-- `websocketMessagesReceived`：压测期间收到的 WebSocket 消息数
-- `websocketCloseEvents` / `websocketErrorEvents`：压测期间客户端侧的关闭与错误事件数
-- `expectedBroadcastMessages`：按 `成功上报数 * WebSocket 订阅数` 计算出的理论广播条数
-- `serverBroadcastDelivered`：服务端诊断口统计到的实际广播发送条数
-- `clientReceiveRate`：客户端实际收到消息 / 理论广播数
-- `serverDeliverRate`：服务端实际发送消息 / 理论广播数
-- `diagnosticsBefore` / `diagnosticsAfter` / `diagnosticsDelta`：服务端诊断口的前后快照与差值
-
-## 对账模式
-
-如果你怀疑 `websocketMessagesReceived` 偏低，不要直接下结论说后端丢消息了。现在脚本会优先访问：
-
-- `/api/diagnostics/websocket`
-
-然后同时给出：
-
-- 客户端收到多少
-- 服务端实际发了多少
-- 两边差了多少
-
-推荐命令：
+典型命令：
 
 ```powershell
-node .\load-test.js --base-url http://127.0.0.1:18080 --no-overview --location-requests 300 --location-concurrency 10 --ws-subscribers 1000 --ws-drain-wait-ms 3000 --verbose
+node ".\pressure test\load-test.js" --base-url http://127.0.0.1:18080 --no-overview --location-requests 300 --location-concurrency 20 --ws-subscribers 50 --verbose
 ```
 
-如果客户端统计偏低，但 `serverBroadcastDelivered` 接近 `expectedBroadcastMessages`，说明更可能是压测机本身的 Node 事件循环、消息回调处理或收尾等待时间不够，而不是服务端广播失败。
+如果你怀疑 WebSocket 收包率异常，优先用这套脚本，因为它会把下面这些数据一起打出来：
+
+- `websocketMessagesReceived`
+- `expectedBroadcastMessages`
+- `serverBroadcastDelivered`
+- `diagnosticsDelta`
 
 ## 推荐压测流程
 
-### 基础可用性检查
+### 1. 先探活
 
 ```powershell
-node .\load-test.js --base-url http://127.0.0.1:18080 --no-location --overview-requests 20 --overview-concurrency 2 --verbose
+$env:OVERVIEW_RATE="5"
+$env:OVERVIEW_DURATION_SEC="10"
+$env:LOCATION_RATE="0"
+$env:WS_SUBSCRIBERS="0"
+k6 run ".\pressure test\k6-load-test.js"
 ```
 
-### 坐标链路稳定性验证
+### 2. 再压司机写链路
 
 ```powershell
-node .\load-test.js --base-url http://127.0.0.1:18080 --no-overview --location-requests 300 --location-concurrency 20 --ws-subscribers 50 --verbose
+$env:OVERVIEW_RATE="0"
+$env:LOCATION_RATE="15"
+$env:LOCATION_DURATION_SEC="45"
+$env:WS_SUBSCRIBERS="50"
+k6 run ".\pressure test\k6-load-test.js"
 ```
 
-### 提高 WebSocket 压力
+### 3. 最后混合压
 
 ```powershell
-node .\load-test.js --base-url http://127.0.0.1:18080 --no-overview --location-requests 500 --location-concurrency 30 --ws-subscribers 100 --verbose
+$env:OVERVIEW_RATE="30"
+$env:LOCATION_RATE="20"
+$env:LOCATION_DURATION_SEC="60"
+$env:WS_SUBSCRIBERS="100"
+k6 run ".\pressure test\k6-load-test.js"
 ```
 
-## 已验证过的一组有效结果
+## 观测建议
 
-以下数据来自本项目在 `18080` 端口的有效本地压测，场景为：
+如果要认真看瓶颈，建议把压测和观测一起做。
 
-- `wsSubscribers=50`
-- `locationRequests=300`
-- `locationConcurrency=20`
+### 1. Spring Boot 指标
 
-结果：
+当前后端还没有接入 Actuator / Prometheus。下一步建议加：
 
-- `ok=300`
-- `fail=0`
-- `avgMs=76.44`
-- `p50Ms=66.16`
-- `p95Ms=151.18`
-- `p99Ms=167.32`
-- `rps=257.8`
-- `websocketMessagesReceived=15000`
+- `spring-boot-starter-actuator`
+- `micrometer-registry-prometheus`
 
-这组结果的重点是：并发广播异常已经修掉，稳定性恢复，但吞吐和延迟仍有继续优化空间。
+然后暴露：
 
-## 后续优化建议
+- `/actuator/prometheus`
 
-如果后面我们继续追求更高吞吐，再考虑 Redis 会更有价值，优先方向建议是：
+这样可以把 JVM、Tomcat、HTTP、连接池指标直接喂给 Prometheus / Grafana。
 
-1. 用 Redis 保存车辆最新坐标，减少“每次上报都查/写关系型库”的热点竞争
-2. 用 Redis Pub/Sub 或 Stream 做多实例下的广播解耦
-3. 把历史轨迹写入改成异步落库或批量写入
-4. 对用户端概览接口增加短期缓存，避免高频重复查库
+### 2. MySQL 指标
 
-换句话说，Redis 更适合做下一阶段扩展，而不是当前性能问题的第一刀。
+压 `POST /api/driver/location` 时，重点盯：
+
+- `vehicle_location_runtime` 的 upsert
+- `vehicle_location_history` 的 insert
+
+建议开启 Performance Schema，重点查 statement summary tables，观察哪些 SQL 累积耗时最高、执行次数最多。
+
+## 当前判断
+
+基于现有代码结构，最容易先打满的通常不是微信登录，而是：
+
+1. MySQL 持续写入
+2. WebSocket 广播 fan-out
+3. 用户侧 `overview` 的重复查库
+
+后续如果继续追求更高吞吐，再考虑：
+
+1. 用 Redis 保存车辆最新运行态
+2. 用消息队列或 Redis Stream 解耦历史轨迹落库
+3. 给 `overview` 做短 TTL 缓存
+4. 多实例部署时把 WebSocket 广播从单机内存扇出升级为跨实例分发

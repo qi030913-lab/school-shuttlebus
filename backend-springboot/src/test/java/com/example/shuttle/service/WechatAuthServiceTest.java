@@ -48,16 +48,16 @@ class WechatAuthServiceTest {
 
     @Test
     void codeToSessionThrowsWhenCodeIsBlank() {
-        assertThrows(IllegalArgumentException.class, () -> service.codeToSession(" "));
+        assertThrows(IllegalArgumentException.class, () -> service.codeToSession(" ", "BUS-01"));
     }
 
     @Test
     void codeToSessionReturnsStableMockIdentityWhenMockLoginEnabled() {
         properties.setMockLoginEnabled(true);
 
-        WxCode2SessionResult first = service.codeToSession("code-1");
-        WxCode2SessionResult second = service.codeToSession("code-1");
-        WxCode2SessionResult third = service.codeToSession("code-2");
+        WxCode2SessionResult first = service.codeToSession("code-1", "BUS-01");
+        WxCode2SessionResult second = service.codeToSession("code-2", "BUS-01");
+        WxCode2SessionResult third = service.codeToSession("code-3", "BUS-02");
 
         assertTrue(first.isMockMode());
         assertTrue(first.getOpenId().startsWith("mock_"));
@@ -72,7 +72,8 @@ class WechatAuthServiceTest {
     void codeToSessionThrowsWhenMockDisabledAndWechatConfigMissing() {
         properties.setMockLoginEnabled(false);
 
-        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> service.codeToSession("code-1"));
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> service.codeToSession("code-1", "BUS-01"));
 
         assertFalse(ex.getMessage().isBlank());
     }
@@ -91,7 +92,7 @@ class WechatAuthServiceTest {
         when(responseParser.parse("{\"openid\":\"openid-real\",\"session_key\":\"session-key\"}"))
                 .thenReturn(parsed);
 
-        WxCode2SessionResult result = service.codeToSession("code-1");
+        WxCode2SessionResult result = service.codeToSession("code-1", "BUS-01");
 
         assertEquals("openid-real", result.getOpenId());
         assertEquals("session-key", result.getSessionKey());
@@ -107,7 +108,7 @@ class WechatAuthServiceTest {
                 .thenThrow(new IOException("network down"));
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
-                () -> service.codeToSession("code-2"));
+                () -> service.codeToSession("code-2", "BUS-01"));
 
         assertTrue(ex.getMessage().contains("调用微信登录接口失败"));
     }

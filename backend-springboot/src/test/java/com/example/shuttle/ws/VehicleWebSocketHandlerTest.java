@@ -13,6 +13,8 @@ import java.security.Principal;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -21,7 +23,7 @@ class VehicleWebSocketHandlerTest {
 
     @Test
     void afterConnectionClosedRemovesDecoratedSessionBySessionId() throws Exception {
-        VehicleWebSocketHandler handler = new VehicleWebSocketHandler(new WebSocketHandshakeDiagnostics());
+        VehicleWebSocketHandler handler = newTestHandler();
         StubWebSocketSession rawSession = new StubWebSocketSession("session-1");
 
         handler.afterConnectionEstablished(rawSession);
@@ -36,7 +38,7 @@ class VehicleWebSocketHandlerTest {
 
     @Test
     void broadcastRemovesClosedSessionAndSkipsDelivery() throws Exception {
-        VehicleWebSocketHandler handler = new VehicleWebSocketHandler(new WebSocketHandshakeDiagnostics());
+        VehicleWebSocketHandler handler = newTestHandler();
         StubWebSocketSession rawSession = new StubWebSocketSession("session-2");
 
         handler.afterConnectionEstablished(rawSession);
@@ -46,13 +48,15 @@ class VehicleWebSocketHandlerTest {
 
         assertEquals(0, handler.snapshotStats().get("activeSessions"));
         assertEquals(1L, handler.snapshotStats().get("broadcastAttempts"));
+        assertEquals(1L, handler.snapshotStats().get("broadcastFanOutSubmitted"));
+        assertEquals(1L, handler.snapshotStats().get("broadcastFanOutCompleted"));
         assertEquals(0L, handler.snapshotStats().get("broadcastDelivered"));
         assertEquals(1L, handler.snapshotStats().get("skippedClosedSessions"));
     }
 
     @Test
     void transportErrorClosesTrackedDecoratedSession() throws Exception {
-        VehicleWebSocketHandler handler = new VehicleWebSocketHandler(new WebSocketHandshakeDiagnostics());
+        VehicleWebSocketHandler handler = newTestHandler();
         StubWebSocketSession rawSession = new StubWebSocketSession("session-3");
 
         handler.afterConnectionEstablished(rawSession);
@@ -61,6 +65,28 @@ class VehicleWebSocketHandlerTest {
         assertFalse(rawSession.isOpen());
         assertEquals(0, handler.snapshotStats().get("activeSessions"));
         assertEquals(1L, handler.snapshotStats().get("transportErrors"));
+    }
+
+    @Test
+    void broadcastCountsRejectedSendTasks() throws Exception {
+        Executor rejectingExecutor = (task) -> {
+            throw new RejectedExecutionException("full");
+        };
+        VehicleWebSocketHandler handler = new VehicleWebSocketHandler(new WebSocketHandshakeDiagnostics(), rejectingExecutor);
+        StubWebSocketSession rawSession = new StubWebSocketSession("session-4");
+
+        handler.afterConnectionEstablished(rawSession);
+        handler.broadcast("{\"type\":\"vehicle_update\"}");
+
+        assertEquals(1L, handler.snapshotStats().get("broadcastAttempts"));
+        assertEquals(1L, handler.snapshotStats().get("broadcastFanOutSubmitted"));
+        assertEquals(1L, handler.snapshotStats().get("broadcastFanOutRejected"));
+        assertEquals(1L, handler.snapshotStats().get("broadcastRejected"));
+        assertEquals(0L, handler.snapshotStats().get("broadcastDelivered"));
+    }
+
+    private VehicleWebSocketHandler newTestHandler() {
+        return new VehicleWebSocketHandler(new WebSocketHandshakeDiagnostics(), Runnable::run);
     }
 
     private static final class StubWebSocketSession implements WebSocketSession {

@@ -2,6 +2,7 @@ package com.example.shuttle.service;
 
 import com.example.shuttle.config.WechatMiniAppProperties;
 import com.example.shuttle.model.WxCode2SessionResult;
+import com.example.shuttle.exception.WechatServiceException;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -29,24 +30,27 @@ public class WechatAuthService {
         this.wechatMockIdentityFactory = wechatMockIdentityFactory;
     }
 
-    public WxCode2SessionResult codeToSession(String code) {
+    public WxCode2SessionResult codeToSession(String code, String mockIdentityHint) {
         if (code == null || code.isBlank()) {
             throw new IllegalArgumentException(CODE_REQUIRED_MESSAGE);
         }
         if (properties.isMockLoginEnabled()) {
-            return wechatMockIdentityFactory.buildMockResult(code);
+            if (mockIdentityHint == null || mockIdentityHint.isBlank()) {
+                throw new IllegalArgumentException("mock identity 不能为空");
+            }
+            return wechatMockIdentityFactory.buildMockResult(mockIdentityHint.trim());
         }
         if (isBlank(properties.getAppId()) || isBlank(properties.getSecret())) {
-            throw new IllegalStateException(CONFIG_MISSING_MESSAGE);
+            throw new WechatServiceException(CONFIG_MISSING_MESSAGE);
         }
         try {
             String payload = wechatCode2SessionClient.requestSessionPayload(properties, code);
             return responseParser.parse(payload);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException(CALL_INTERRUPTED_PREFIX + ex.getMessage(), ex);
+            throw new WechatServiceException(CALL_INTERRUPTED_PREFIX + ex.getMessage(), ex);
         } catch (IOException ex) {
-            throw new IllegalStateException(CALL_FAILED_PREFIX + ex.getMessage(), ex);
+            throw new WechatServiceException(CALL_FAILED_PREFIX + ex.getMessage(), ex);
         }
     }
 

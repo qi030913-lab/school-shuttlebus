@@ -1,7 +1,6 @@
 package com.example.shuttle.service;
 
 import com.example.shuttle.controller.JsonUtils;
-import com.example.shuttle.model.ApiResponse;
 import com.example.shuttle.model.VehicleLocation;
 import com.example.shuttle.ws.VehicleWebSocketHandler;
 import org.springframework.stereotype.Service;
@@ -21,10 +20,10 @@ public class VehicleUpdatePushService {
             return;
         }
 
-        String json = JsonUtils.toJson(ApiResponse.ok(Map.of(
+        String json = JsonUtils.toJson(Map.of(
                 "type", "vehicle_update",
                 "vehicle", location
-        )));
+        ));
         vehicleWebSocketHandler.broadcast(json);
     }
 }

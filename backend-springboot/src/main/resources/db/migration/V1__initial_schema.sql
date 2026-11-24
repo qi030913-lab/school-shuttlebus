@@ -1,12 +1,3 @@
-create database IF NOT EXISTS shuttle_demo;
-use shuttle_demo;
-
-DROP TABLE IF EXISTS vehicle_location_history;
-DROP TABLE IF EXISTS vehicle_runtime;
-DROP TABLE IF EXISTS driver_login_session;
-DROP TABLE IF EXISTS driver_account;
-DROP TABLE IF EXISTS route_info;
-
 CREATE TABLE route_info (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
   route_id VARCHAR(32) NOT NULL UNIQUE,
@@ -17,7 +8,7 @@ CREATE TABLE route_info (
 
 CREATE TABLE driver_account (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
-  open_id VARCHAR(64) NOT NULL,
+  open_id VARCHAR(64),
   driver_name VARCHAR(64) NOT NULL,
   phone VARCHAR(32),
   vehicle_id VARCHAR(32) NOT NULL,

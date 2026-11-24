@@ -8,3 +8,17 @@ backend-springboot/target/
 
 # 旧版小程序本地配置
 driver-miniapp/config.js
+
+backend-springboot/src/main/resources/application-local.yml
+driver-miniapp/config/local.js
+user-miniapp/config/local.js
+
+# 本地环境变量、工具与压测临时产物
+backend-springboot/.env
+backend-springboot/.tmp-loadtest-logs/
+.tmp-loadtest-init.sql
+.tools/
+
+# 微信开发者工具的个人配置
+driver-miniapp/project.private.config.json
+user-miniapp/project.private.config.json

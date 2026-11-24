@@ -1,17 +1,62 @@
-<view class="container">
-  <view class="card">
-    <view class="title">司机微信登录</view>
-    <view class="sub-title">先通过 wx.login 获取 code，再绑定司机与车辆</view>
-    <view class="label">司机姓名</view>
-    <input class="input" placeholder="例如：张师傅" value="{{driverName}}" bindinput="onDriverNameInput" />
-    <view class="label">车辆编号</view>
-    <input class="input" placeholder="例如：BUS-01" value="{{vehicleId}}" bindinput="onVehicleIdInput" />
-    <view class="label">所属线路</view>
-    <picker mode="selector" range="{{routes}}" range-key="routeName" value="{{routeIndex}}" bindchange="onRouteChange">
-      <view class="input">{{routeText}}</view>
-    </picker>
-    <button wx:if="{{routeLoadError}}" size="mini" plain bindtap="onRetryRoutes">重新加载线路</button>
-    <button type="primary" class="primary-btn" loading="{{logging}}" bindtap="login">微信登录并进入司机面板</button>
-    <view class="hint">本地 Demo 默认支持 mock 登录。接入真实微信登录后，将自动调用后端换取 openid。</view>
+<view class="login-shell">
+  <view class="route-mark" aria-hidden="true">
+    <view class="route-line"></view>
+    <view class="route-stop route-stop-top"></view>
+    <view class="route-stop route-stop-middle"></view>
+    <view class="route-stop route-stop-bottom"></view>
+  </view>
+
+  <view class="login-content">
+    <view class="product-row">
+      <view class="product-badge">司机端</view>
+      <view class="security-state"><view class="security-dot"></view>微信身份核验</view>
+    </view>
+
+    <view class="hero-block">
+      <view class="eyebrow">校园摆渡车运营系统</view>
+      <view class="login-title" role="heading" aria-level="1">手机号验证登录</view>
+      <view class="login-subtitle">验证管理员预留手机号后，将自动进入你所负责的车辆与线路。</view>
+    </view>
+
+    <view class="auth-panel">
+      <view class="auth-panel-head">
+        <view class="step-number">01</view>
+        <view>
+          <view class="step-title">确认司机身份</view>
+          <view class="step-copy">点击后由微信展示手机号授权窗口</view>
+        </view>
+      </view>
+
+      <button
+        class="phone-login-button"
+        hover-class="phone-login-button-active"
+        open-type="getPhoneNumber"
+        bindgetphonenumber="onGetPhoneNumber"
+        loading="{{logging}}"
+        disabled="{{logging || checkingSession}}"
+        aria-label="使用微信手机号验证并登录司机端"
+      >
+        {{logging ? '正在验证…' : (checkingSession ? '正在检查登录状态…' : '使用微信手机号登录')}}
+      </button>
+
+      <button
+        wx:if="{{showMockPhoneLogin}}"
+        class="mock-login-button"
+        bindtap="loginWithMockPhone"
+        disabled="{{logging || checkingSession}}"
+      >开发环境模拟手机号登录</button>
+
+      <view wx:if="{{statusMessage}}" class="status-message" aria-live="polite">
+        <view class="status-bar"></view>
+        <text>{{statusMessage}}</text>
+      </view>
+
+      <view class="privacy-note">
+        <view class="privacy-title">信息使用说明</view>
+        <view class="privacy-copy">手机号仅用于匹配管理员预置的司机账号，不会展示给乘客，也不会用于营销。</view>
+      </view>
+    </view>
+
+    <view class="support-copy">手机号未登记或车辆分配有误，请联系车队管理员。</view>
   </view>
 </view>

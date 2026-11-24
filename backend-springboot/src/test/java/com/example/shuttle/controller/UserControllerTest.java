@@ -1,5 +1,6 @@
 package com.example.shuttle.controller;
 
+import com.example.shuttle.config.ShuttleSecurityProperties;
 import com.example.shuttle.model.RouteInfo;
 import com.example.shuttle.model.RouteOverview;
 import com.example.shuttle.model.VehicleLocation;
@@ -15,6 +16,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
 import java.util.Map;
 
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -34,6 +37,9 @@ class UserControllerTest {
 
     @MockBean
     private WebSocketDiagnosticsService webSocketDiagnosticsService;
+
+    @MockBean
+    private ShuttleSecurityProperties shuttleSecurityProperties;
 
     @Test
     void getRoutesReturnsRouteList() throws Exception {
@@ -122,6 +128,7 @@ class UserControllerTest {
 
     @Test
     void getWebSocketDiagnosticsReturnsSnapshot() throws Exception {
+        when(shuttleSecurityProperties.isDebugEndpointsEnabled()).thenReturn(true);
         when(webSocketDiagnosticsService.snapshotStats()).thenReturn(Map.of(
                 "activeSessions", 2,
                 "broadcastAttempts", 10,
@@ -136,5 +143,14 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.data.broadcastAttempts").value(10))
                 .andExpect(jsonPath("$.data.handshakeAcceptedCount").value(8))
                 .andExpect(jsonPath("$.data.tomcat.connectorCount").value(1));
+    }
+
+    @Test
+    void getWebSocketDiagnosticsReturnsNotFoundWhenDebugDisabled() throws Exception {
+        when(shuttleSecurityProperties.isDebugEndpointsEnabled()).thenReturn(false);
+        mockMvc.perform(get("/api/diagnostics/websocket"))
+                .andExpect(status().isNotFound());
+
+        verify(webSocketDiagnosticsService, never()).snapshotStats();
     }
 }

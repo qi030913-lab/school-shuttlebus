@@ -39,8 +39,12 @@ public class DriverSessionService {
 
         DriverSession session = driverSessionRepository.findByOpenId(openId);
         if (session == null) {
-            throw new IllegalStateException(SESSION_CREATE_FAILED_MESSAGE);
+            session = new DriverSession();
         }
+        session.setLoginToken(token);
+        session.setOpenId(openId);
+        session.setVehicleId(vehicleId);
+        session.setExpireAt(expireAt);
         return session;
     }
 
@@ -48,7 +52,11 @@ public class DriverSessionService {
         if (token == null || token.isBlank()) {
             return null;
         }
-        return driverSessionRepository.findValidByToken(token);
+        DriverSession session = driverSessionRepository.findValidByToken(token);
+        if (session != null) {
+            session.setLoginToken(token);
+        }
+        return session;
     }
 
     public DriverSession requireValidToken(String token) {
@@ -59,7 +67,14 @@ public class DriverSessionService {
         return session;
     }
 
+    public void revokeToken(String token) {
+        if (token != null && !token.isBlank()) {
+            driverSessionRepository.deleteByToken(token);
+        }
+    }
+
     private String generateLoginToken() {
         return UUID.randomUUID().toString().replace("-", "");
     }
+
 }

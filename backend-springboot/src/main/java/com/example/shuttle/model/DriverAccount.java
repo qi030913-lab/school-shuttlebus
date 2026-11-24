@@ -1,12 +1,21 @@
 package com.example.shuttle.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 public class DriverAccount {
+    @JsonIgnore
     private String openId;
     private String driverName;
+    @JsonIgnore
     private String phone;
+    @JsonIgnore
+    private String phoneLookupHash;
     private String vehicleId;
     private String routeId;
+    private String routeName;
     private Boolean enabled;
+    @JsonIgnore
+    private String pairingCodeHash;
 
     public String getOpenId() {
         return openId;
@@ -32,6 +41,14 @@ public class DriverAccount {
         this.phone = phone;
     }
 
+    public String getPhoneLookupHash() {
+        return phoneLookupHash;
+    }
+
+    public void setPhoneLookupHash(String phoneLookupHash) {
+        this.phoneLookupHash = phoneLookupHash;
+    }
+
     public String getVehicleId() {
         return vehicleId;
     }
@@ -48,11 +65,27 @@ public class DriverAccount {
         this.routeId = routeId;
     }
 
+    public String getRouteName() {
+        return routeName;
+    }
+
+    public void setRouteName(String routeName) {
+        this.routeName = routeName;
+    }
+
     public Boolean getEnabled() {
         return enabled;
     }
 
     public void setEnabled(Boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public String getPairingCodeHash() {
+        return pairingCodeHash;
+    }
+
+    public void setPairingCodeHash(String pairingCodeHash) {
+        this.pairingCodeHash = pairingCodeHash;
     }
 }
