@@ -133,7 +133,10 @@ module.exports = {
 
     if (this.shouldResetMapCenter) {
       const firstVehicle = decoratedVehicles.find(item => item.latitude !== null && item.longitude !== null)
-      const firstPoint = firstVehicle || userMarker
+      const firstPoint = this.userLocationConfirmed ? userMarker : (firstVehicle || userMarker)
+      if (this.userLocationConfirmed) {
+        this.hasCenteredOnUserLocation = true
+      }
       nextState.mapLatitude = firstPoint ? firstPoint.latitude : this.getDefaultUserLocation().latitude
       nextState.mapLongitude = firstPoint ? firstPoint.longitude : this.getDefaultUserLocation().longitude
       this.shouldResetMapCenter = false

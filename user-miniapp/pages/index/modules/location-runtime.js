@@ -152,9 +152,17 @@ module.exports = {
       }
 
       this.userLocation = userLocation
+      this.userLocationConfirmed = true
       this.setData({
         userLocationText: '已显示你的位置，并连线到在线车辆'
       })
+      if (!this.hasCenteredOnUserLocation) {
+        this.hasCenteredOnUserLocation = true
+        this.setData({
+          mapLatitude: userLocation.latitude,
+          mapLongitude: userLocation.longitude
+        })
+      }
       this.refreshVehiclePresentation()
       this.logLocationDebug('refresh-user-location-success', { userLocation })
       return true

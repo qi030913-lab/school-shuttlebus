@@ -56,6 +56,7 @@ module.exports = {
       locationRefreshed
     })
 
+    this.shouldResetMapCenter = true
     await this.loadOverview(true)
     this.logLocationDebug('refresh-all-finished')
   },

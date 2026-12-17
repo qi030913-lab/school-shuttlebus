@@ -82,6 +82,7 @@ module.exports = {
     }
 
     this.userLocation = defaultLocation
+    this.userLocationConfirmed = false
     this.setData({
       userLocationText: DEFAULT_USER_LOCATION_TEXT
     })
@@ -138,6 +139,8 @@ module.exports = {
     this.vehicleMarkerDataSyncVersion = 0
     this.shouldResetMapCenter = true
     this.userLocation = this.getDefaultUserLocation()
+    this.userLocationConfirmed = false
+    this.hasCenteredOnUserLocation = false
     this.latestVehiclesRaw = []
     this.vehicleMarkers = []
     this.vehicleMotionMap = {}
