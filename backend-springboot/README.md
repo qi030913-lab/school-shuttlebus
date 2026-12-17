@@ -96,7 +96,7 @@ X-Driver-Token: 返回的loginToken
 
 ## 数据库迁移
 
-数据库结构和演示数据由 `src/main/resources/db/migration`、`src/main/resources/db/dev` 中的 Flyway 脚本管理。不要再手工执行旧的 `db/mysql/schema.sql`；已有数据库启动时会自动基线并执行后续迁移。
+数据库结构和演示数据由 `src/main/resources/db/migration`、`src/main/resources/db/dev` 中的 Flyway 脚本管理，不要再手工执行建表脚本；已有数据库启动时会自动基线并执行后续迁移。生产切换手机号登录前，手动执行只读体检脚本 [`db-ops/mysql/audit-driver-phone-login.sql`](db-ops/mysql/audit-driver-phone-login.sql)。
 
 V3 新增 `phone_lookup_hash` 唯一字段。生产环境上线前先为所有启用司机生成手机号 HMAC 摘要，数据库只保留掩码手机号用于人工核对。摘要的规范化输入为 `国家码:纯手机号`，例如 `86:13800000001`。
 
