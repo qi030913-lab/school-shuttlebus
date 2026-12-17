@@ -4,7 +4,7 @@ public class DbRebuild {
     public static void main(String[] args) throws Exception {
         // Connect to the server without selecting a schema so we can drop/recreate the database.
         String serverUrl = "jdbc:mysql://127.0.0.1:3306/?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai";
-        try (Connection c = DriverManager.getConnection(serverUrl, "root", "")) {
+        try (Connection c = DriverManager.getConnection(serverUrl, "root", "030913")) {
             System.out.println("== connected as ==");
             try (Statement s = c.createStatement();
                  ResultSet r = s.executeQuery("SELECT CURRENT_USER(), VERSION()")) {
